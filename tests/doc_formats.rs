@@ -119,3 +119,40 @@ fn helm_doc_comments_are_capped_and_other_comments_are_not_docs() {
         vec![too_many_lines_at(1, 4), comment_at(9)]
     );
 }
+
+#[test]
+fn cloudformation_descriptions_are_capped() {
+    let yaml = "AWSTemplateFormatVersion: \"2010-09-09\"\nDescription: |\n  One.\n  Two.\n  Three.\n  Four.\nParameters:\n  Name:\n    Type: String\n    Description: The name.\n";
+    let json = "{\n  \"AWSTemplateFormatVersion\": \"2010-09-09\",\n  \"Description\": \"one two three four five six\"\n}\n";
+    let few_words = Limits {
+        max_words: 5,
+        max_lines: 3,
+    };
+
+    assert_eq!(
+        violations(yaml, Language::CloudFormationYaml),
+        vec![too_many_lines_at(2, 4)]
+    );
+    assert_eq!(
+        check(
+            json,
+            Language::CloudFormationJson,
+            &few_words,
+            &ChangedLines::All
+        ),
+        vec![Violation {
+            line: 3,
+            kind: ViolationKind::DocstringTooManyWords { words: 6, max: 5 },
+        }]
+    );
+}
+
+#[test]
+fn github_action_descriptions_are_capped() {
+    let source = "name: Greet\ndescription: Greets.\ninputs:\n  who:\n    description: >-\n      One.\n      Two.\n      Three.\n      Four.\n    required: true\n# no\nruns:\n  using: node20\n  main: index.js\n";
+
+    assert_eq!(
+        violations(source, Language::GitHubAction),
+        vec![too_many_lines_at(5, 4), comment_at(11)]
+    );
+}

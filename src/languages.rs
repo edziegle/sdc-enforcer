@@ -21,6 +21,9 @@ pub enum Language {
     Ruby,
     Yaml,
     HelmValues,
+    CloudFormationYaml,
+    CloudFormationJson,
+    GitHubAction,
     C,
     Cpp,
     CSharp,
@@ -165,6 +168,16 @@ impl Language {
         Language::from_file_name(&name)
             .or_else(|| Language::from_extension(name.rsplit_once('.')?.1))
             .or_else(|| Language::from_shebang(source))
+            .map(|language| language.refine_by_content(source))
+    }
+
+    fn refine_by_content(self, source: &str) -> Language {
+        let cloudformation = source.contains("AWSTemplateFormatVersion");
+        match self {
+            Language::Yaml if cloudformation => Language::CloudFormationYaml,
+            Language::Json if cloudformation => Language::CloudFormationJson,
+            other => other,
+        }
     }
 
     fn from_file_name(name: &str) -> Option<Language> {
@@ -172,6 +185,8 @@ impl Language {
             "gemfile" | "rakefile" | "brewfile" | "podfile" | "vagrantfile" => Some(Language::Ruby),
             ".bashrc" | ".bash_profile" | ".zshrc" | ".zprofile" | ".zshenv" | ".zlogin"
             | ".profile" | ".envrc" => Some(Language::Bash),
+            "values.yaml" | "values.yml" => Some(Language::HelmValues),
+            "action.yaml" | "action.yml" => Some(Language::GitHubAction),
             "makefile" | "gnumakefile" | "dockerfile" | "containerfile" | "justfile"
             | "cmakelists.txt" => Some(Language::HashComments),
             ".vimrc" | ".gvimrc" => Some(Language::Vim),
@@ -299,6 +314,18 @@ impl Language {
                 ..no_doc_syntax(SupportLang::Ruby)
             },
             Language::Yaml => no_doc_syntax(SupportLang::Yaml),
+            Language::CloudFormationYaml => Syntax {
+                is_doc_string: |node| is_mapping_value_for(node, "Description"),
+                ..no_doc_syntax(SupportLang::Yaml)
+            },
+            Language::CloudFormationJson => Syntax {
+                is_doc_string: |node| is_mapping_value_for(node, "\"Description\""),
+                ..no_doc_syntax(SupportLang::Json)
+            },
+            Language::GitHubAction => Syntax {
+                is_doc_string: |node| is_mapping_value_for(node, "description"),
+                ..no_doc_syntax(SupportLang::Yaml)
+            },
             Language::HelmValues => Syntax {
                 is_doc: |comment| comment.starts_with("# --"),
                 line_doc_markers: &["# --"],
@@ -381,6 +408,18 @@ impl Language {
         };
         Grammar::Ast(syntax)
     }
+}
+
+fn is_mapping_value_for(node: &SyntaxNode, key: &str) -> bool {
+    node.parent().is_some_and(|pair| {
+        matches!(
+            pair.kind().as_ref(),
+            "block_mapping_pair" | "flow_pair" | "pair"
+        ) && pair.field("key").is_some_and(|name| name.text() == key)
+            && pair
+                .field("value")
+                .is_some_and(|value| value.range() == node.range())
+    })
 }
 
 fn is_hcl_description(node: &SyntaxNode) -> bool {

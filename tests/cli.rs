@@ -301,3 +301,51 @@ fn language_is_chosen_by_file_name_and_shebang() {
         "Gemfile:2: comment\ntool:3: comment\n"
     );
 }
+
+#[test]
+fn helm_values_files_allow_helm_doc_comments() {
+    let repo = repo_with_committed("README", "x\n");
+    fs::create_dir(repo.path().join("chart")).expect("make dir");
+    fs::write(
+        repo.path().join("chart/values.yaml"),
+        "# -- The count.\nreplicas: 1\n# no\nimage: x\n",
+    )
+    .expect("write file");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "chart/values.yaml:3: comment\n"
+    );
+}
+
+#[test]
+fn actions_and_cloudformation_templates_are_detected() {
+    let repo = repo_with_committed(".sdc-enforcer.toml", "max-words = 2\n");
+    fs::write(
+        repo.path().join("action.yml"),
+        "name: A\ndescription: Greets the user.\n",
+    )
+    .expect("write file");
+    fs::write(
+        repo.path().join("stack.yaml"),
+        "AWSTemplateFormatVersion: \"2010-09-09\"\nDescription: Builds the stack.\n",
+    )
+    .expect("write file");
+    fs::write(
+        repo.path().join("stack.json"),
+        "{\n  \"AWSTemplateFormatVersion\": \"2010-09-09\",\n  \"Description\": \"Builds the stack.\"\n}\n",
+    )
+    .expect("write file");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "action.yml:2: docstring has 3 words, max 2\n\
+         stack.json:3: docstring has 3 words, max 2\n\
+         stack.yaml:2: docstring has 3 words, max 2\n"
+    );
+}
