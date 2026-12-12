@@ -199,3 +199,28 @@ fn user_diff_prefix_settings_do_not_hide_changes() {
         "lib.rs:2: comment\n"
     );
 }
+
+#[test]
+fn lines_merged_from_another_branch_are_not_this_change() {
+    let repo = repo_with_committed("lib.rs", "fn main() {\n}\n");
+    git(repo.path(), &["switch", "--quiet", "-c", "other"]);
+    fs::write(
+        repo.path().join("lib.rs"),
+        "fn main() {\n    // from other\n}\n",
+    )
+    .expect("edit file");
+    git(repo.path(), &["commit", "--quiet", "-am", "other"]);
+    git(repo.path(), &["switch", "--quiet", "-"]);
+    fs::write(repo.path().join("extra.rs"), "fn extra() {}\n").expect("write file");
+    git(repo.path(), &["add", "extra.rs"]);
+    git(repo.path(), &["commit", "--quiet", "-m", "extra"]);
+    git(
+        repo.path(),
+        &["merge", "--quiet", "--no-commit", "--no-ff", "other"],
+    );
+
+    let output = enforce(repo.path(), &["--staged"]);
+
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    assert_eq!(output.status.code(), Some(0));
+}

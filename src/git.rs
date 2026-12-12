@@ -75,27 +75,46 @@ fn read_work_tree(changed: BTreeMap<String, ChangedLines>) -> Vec<Target> {
 }
 
 fn changed_lines(extra_args: &[&str]) -> Result<BTreeMap<String, BTreeSet<usize>>, String> {
-    let base = diff_base()?;
-    let mut args = vec![
-        "diff",
-        "--unified=0",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-prefix",
-    ];
-    args.extend_from_slice(extra_args);
-    args.push(&base);
-    Ok(parse_unified_zero_diff(&run(&args)?))
+    let mut combined: Option<BTreeMap<String, BTreeSet<usize>>> = None;
+    for base in diff_bases()? {
+        let mut args = vec![
+            "diff",
+            "--unified=0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-prefix",
+        ];
+        args.extend_from_slice(extra_args);
+        args.push(&base);
+        let changed = parse_unified_zero_diff(&run(&args)?);
+        combined = Some(match combined {
+            None => changed,
+            Some(so_far) => so_far
+                .into_iter()
+                .map(|(path, lines)| {
+                    let in_both = changed
+                        .get(&path)
+                        .map(|other| lines.intersection(other).copied().collect())
+                        .unwrap_or_default();
+                    (path, in_both)
+                })
+                .collect(),
+        });
+    }
+    Ok(combined.unwrap_or_default())
 }
 
-fn diff_base() -> Result<String, String> {
-    match run(&["rev-parse", "--verify", "--quiet", "HEAD"]) {
-        Ok(_) => Ok("HEAD".to_string()),
-        Err(_) => Ok(run(&["hash-object", "-t", "tree", "/dev/null"])?
-            .trim()
-            .to_string()),
+fn diff_bases() -> Result<Vec<String>, String> {
+    if run(&["rev-parse", "--verify", "--quiet", "HEAD"]).is_err() {
+        let empty_tree = run(&["hash-object", "-t", "tree", "/dev/null"])?;
+        return Ok(vec![empty_tree.trim().to_string()]);
     }
+    let merge_head_path = run(&["rev-parse", "--git-path", "MERGE_HEAD"])?;
+    let merge_heads = fs::read_to_string(merge_head_path.trim()).unwrap_or_default();
+    Ok(std::iter::once("HEAD".to_string())
+        .chain(merge_heads.split_whitespace().map(str::to_string))
+        .collect())
 }
 
 fn run(args: &[&str]) -> Result<String, String> {
