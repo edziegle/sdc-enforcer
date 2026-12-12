@@ -1,5 +1,7 @@
 //! Finds comments and over-long docstrings in source code.
 
+mod directives;
+
 use std::collections::BTreeSet;
 
 use ast_grep_core::tree_sitter::LanguageExt;
@@ -57,15 +59,23 @@ pub fn check(
     let mut violations = Vec::new();
     let mut docstrings: Vec<Docstring> = Vec::new();
     let root = tree.root();
-    let comments = root
-        .dfs()
-        .filter(|node| matches!(node.kind().as_ref(), "line_comment" | "block_comment"));
+    let comments = root.dfs().filter(|node| is_comment_kind(&node.kind()));
     for node in comments {
         let text = node.text().trim_end().to_string();
         let first_line = node.start_pos().line() + 1;
         let last_line = first_line + text.lines().count() - 1;
-        if !is_rust_doc(&text) {
+        let in_body = node.ancestors().any(|ancestor| ancestor.kind() == "block");
+        let own_line = starts_its_line(source, node.range().start);
+        let documents_something = is_inner_doc(&text)
+            || node
+                .next_all()
+                .any(|sibling| !is_comment_kind(&sibling.kind()));
+        if in_body || !own_line || !documents_something || !is_rust_doc(&text) {
             if !changed.touches(first_line, last_line) {
+                continue;
+            }
+            let source_line = source.lines().nth(first_line - 1).unwrap_or_default();
+            if directives::is_directive(&text, first_line, source_line) {
                 continue;
             }
             violations.push(Violation {
@@ -157,10 +167,24 @@ fn count_doc_words(comment: &str) -> usize {
         .sum()
 }
 
+fn is_comment_kind(kind: &str) -> bool {
+    matches!(kind, "line_comment" | "block_comment")
+}
+
+fn is_inner_doc(comment: &str) -> bool {
+    comment.starts_with("//!") || comment.starts_with("/*!")
+}
+
+fn starts_its_line(source: &str, offset: usize) -> bool {
+    let line_start = source[..offset]
+        .rfind('\n')
+        .map_or(0, |newline| newline + 1);
+    source[line_start..offset].trim().is_empty()
+}
+
 fn is_rust_doc(comment: &str) -> bool {
     let outer_line = comment.starts_with("///") && !comment.starts_with("////");
     let outer_block =
         comment.starts_with("/**") && !comment.starts_with("/***") && comment != "/**/";
-    let inner = comment.starts_with("//!") || comment.starts_with("/*!");
-    outer_line || outer_block || inner
+    outer_line || outer_block || is_inner_doc(comment)
 }

@@ -101,3 +101,57 @@ fn adjacent_module_and_item_docs_are_capped_separately() {
 
     assert_eq!(violations, vec![]);
 }
+
+#[test]
+fn doc_comment_inside_function_body_is_a_comment() {
+    let source = "fn main() {\n    /// Not documentation.\n    let x = 1;\n}\n";
+
+    let violations = check(source, Language::Rust, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(
+        violations,
+        vec![Violation {
+            line: 2,
+            kind: ViolationKind::Comment,
+        }]
+    );
+}
+
+#[test]
+fn doc_comment_after_code_on_its_line_is_a_comment() {
+    let source = "const A: u8 = 1; /// Trailing.\nconst B: u8 = 2;\n";
+
+    let violations = check(source, Language::Rust, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(
+        violations,
+        vec![Violation {
+            line: 1,
+            kind: ViolationKind::Comment,
+        }]
+    );
+}
+
+#[test]
+fn doc_comment_with_nothing_to_document_is_a_comment() {
+    let source = "fn main() {}\n/// Dangling.\n";
+
+    let violations = check(source, Language::Rust, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(
+        violations,
+        vec![Violation {
+            line: 2,
+            kind: ViolationKind::Comment,
+        }]
+    );
+}
+
+#[test]
+fn tool_directive_is_allowed() {
+    let source = "// SPDX-License-Identifier: MIT\nfn main() {}\n";
+
+    let violations = check(source, Language::Rust, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(violations, vec![]);
+}

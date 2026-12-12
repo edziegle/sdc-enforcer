@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 ast-grep-core = "0.51.3"
 ast-grep-language = "0.51.3"
+regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 
