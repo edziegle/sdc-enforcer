@@ -117,3 +117,29 @@ fn javascript_string_statements_are_comments_except_directives() {
 
     assert_eq!(comment_lines(source, Language::JavaScript), vec![3]);
 }
+
+#[test]
+fn scanned_formats_flag_comments_outside_strings() {
+    let cases = [
+        (Language::HashComments, "a = \"x # not\"\nb = 1\n# no\n"),
+        (
+            Language::SlashComments,
+            "message A {\n  int32 b = 1;\n  // no\n}\n",
+        ),
+        (
+            Language::SlashAndMarkupComments,
+            "<template>\n  <p/>\n  <!-- no -->\n</template>\n",
+        ),
+        (Language::Ini, "[a]\nb = c ; not\n; no\n"),
+        (Language::Sql, "select 1;\nselect '--not';\n-- no\n"),
+        (
+            Language::Markdown,
+            "# Title\n\n<!-- no -->\n\n```sh\n# fenced, fine\n```\n",
+        ),
+        (Language::Lisp, "(def a 1)\n(def b \"; not\")\n; no\n"),
+        (Language::Vim, "set nu\nlet a = \"x\"\n\" no\n"),
+    ];
+    for (language, source) in cases {
+        assert_eq!(comment_lines(source, language), vec![3], "{language:?}");
+    }
+}

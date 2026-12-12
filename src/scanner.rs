@@ -1,0 +1,166 @@
+//! Finds comments by scanning text, for formats without an AST parser.
+
+/// How one text format spells comments and strings.
+pub(crate) struct ScanRules {
+    pub line_markers: &'static [&'static str],
+    pub blocks: &'static [(&'static str, &'static str)],
+    pub quotes: &'static [char],
+    pub markers_need_word_start: bool,
+    pub markers_only_at_line_start: bool,
+    pub skips_fences: bool,
+}
+
+/// A comment found by the scanner, with its 1-based line span.
+pub(crate) struct ScannedComment {
+    pub first_line: usize,
+    pub last_line: usize,
+    pub text: String,
+}
+
+const WORD_BOUNDARIES: &str = " \t;|&(){}";
+
+struct OpenBlock {
+    closer: &'static str,
+    first_line: usize,
+    text: String,
+}
+
+/// Every comment in `source` under `rules`.
+pub(crate) fn scan(rules: &ScanRules, source: &str) -> Vec<ScannedComment> {
+    let mut comments = Vec::new();
+    let mut block: Option<OpenBlock> = None;
+    let mut quote: Option<String> = None;
+    let mut in_fence = false;
+    let line_count = source.split('\n').count();
+    for (number, line) in (1..).zip(source.split('\n')) {
+        let trimmed = line.trim_start();
+        if rules.skips_fences
+            && block.is_none()
+            && (trimmed.starts_with("```") || trimmed.starts_with("~~~"))
+        {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        if rules.markers_only_at_line_start {
+            if rules
+                .line_markers
+                .iter()
+                .any(|marker| trimmed.starts_with(marker))
+            {
+                comments.push(ScannedComment {
+                    first_line: number,
+                    last_line: number,
+                    text: trimmed.to_string(),
+                });
+            }
+            continue;
+        }
+        if quote.as_ref().is_some_and(|open| open.chars().count() == 1) {
+            quote = None;
+        }
+        if let Some(open) = block.as_mut() {
+            open.text.push('\n');
+        }
+        let mut index = 0;
+        while index < line.len() {
+            let rest = &line[index..];
+            if let Some(open) = block.as_mut() {
+                match rest.find(open.closer) {
+                    None => {
+                        open.text.push_str(rest);
+                        break;
+                    }
+                    Some(offset) => {
+                        let end = offset + open.closer.len();
+                        open.text.push_str(&rest[..end]);
+                        let closed = block.take().expect("block is open");
+                        comments.push(ScannedComment {
+                            first_line: closed.first_line,
+                            last_line: number,
+                            text: closed.text,
+                        });
+                        index += end;
+                        continue;
+                    }
+                }
+            }
+            if let Some(open) = &quote {
+                if rest.starts_with('\\') {
+                    index += char_len_at(line, index);
+                    if index < line.len() {
+                        index += char_len_at(line, index);
+                    }
+                } else if rest.starts_with(open.as_str()) {
+                    index += open.len();
+                    quote = None;
+                } else {
+                    index += char_len_at(line, index);
+                }
+                continue;
+            }
+            if let Some((opener, closer)) = rules
+                .blocks
+                .iter()
+                .find(|(opener, _)| rest.starts_with(opener))
+            {
+                block = Some(OpenBlock {
+                    closer,
+                    first_line: number,
+                    text: opener.to_string(),
+                });
+                index += opener.len();
+                continue;
+            }
+            let at_word_start = !rules.markers_need_word_start
+                || line[..index]
+                    .chars()
+                    .last()
+                    .is_none_or(|previous| WORD_BOUNDARIES.contains(previous));
+            if at_word_start
+                && rules
+                    .line_markers
+                    .iter()
+                    .any(|marker| rest.starts_with(marker))
+            {
+                comments.push(ScannedComment {
+                    first_line: number,
+                    last_line: number,
+                    text: rest.to_string(),
+                });
+                break;
+            }
+            match rules
+                .quotes
+                .iter()
+                .find(|&&candidate| rest.starts_with(candidate))
+            {
+                Some(&candidate) => {
+                    let triple = candidate.to_string().repeat(3);
+                    let opened = if rest.starts_with(&triple) {
+                        triple
+                    } else {
+                        candidate.to_string()
+                    };
+                    index += opened.len();
+                    quote = Some(opened);
+                }
+                None => index += char_len_at(line, index),
+            }
+        }
+    }
+    if let Some(open) = block {
+        comments.push(ScannedComment {
+            first_line: open.first_line,
+            last_line: line_count,
+            text: open.text,
+        });
+    }
+    comments
+}
+
+fn char_len_at(line: &str, index: usize) -> usize {
+    line[index..].chars().next().map_or(1, char::len_utf8)
+}

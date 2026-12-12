@@ -2,8 +2,11 @@
 
 mod directives;
 mod languages;
+mod scanner;
 
 pub use languages::Language;
+
+use languages::Grammar;
 
 use std::collections::BTreeSet;
 
@@ -54,7 +57,10 @@ pub fn check(
     limits: &Limits,
     changed: &ChangedLines,
 ) -> Vec<Violation> {
-    let syntax = language.syntax();
+    let syntax = match language.grammar() {
+        Grammar::Ast(syntax) => syntax,
+        Grammar::Scan(rules) => return check_scanned(source, rules, changed),
+    };
     let is_comment = |kind: &str| syntax.comment_kinds.contains(&kind);
     let tree = syntax.parser.ast_grep(source);
     let mut violations = Vec::new();
@@ -138,6 +144,28 @@ pub fn check(
     );
     violations.sort_by_key(|violation| violation.line);
     violations
+}
+
+fn check_scanned(
+    source: &str,
+    rules: &scanner::ScanRules,
+    changed: &ChangedLines,
+) -> Vec<Violation> {
+    scanner::scan(rules, source)
+        .into_iter()
+        .filter(|comment| changed.touches(comment.first_line, comment.last_line))
+        .filter(|comment| {
+            !directives::is_directive(
+                &comment.text,
+                comment.first_line,
+                source_line(source, comment.first_line),
+            )
+        })
+        .map(|comment| Violation {
+            line: comment.first_line,
+            kind: ViolationKind::Comment,
+        })
+        .collect()
 }
 
 fn source_line(source: &str, line: usize) -> &str {

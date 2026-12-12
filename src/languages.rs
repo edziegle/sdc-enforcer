@@ -2,6 +2,8 @@
 
 use ast_grep_language::SupportLang;
 
+use crate::scanner::ScanRules;
+
 /// A language the enforcer can parse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
@@ -32,7 +34,89 @@ pub enum Language {
     Swift,
     Tsx,
     TypeScript,
+    HashComments,
+    SlashComments,
+    SlashAndMarkupComments,
+    Ini,
+    Sql,
+    Markdown,
+    Lisp,
+    Vim,
 }
+
+/// How the checker finds comments in one language.
+pub(crate) enum Grammar {
+    Ast(Syntax),
+    Scan(&'static ScanRules),
+}
+
+const HASH: ScanRules = ScanRules {
+    line_markers: &["#"],
+    blocks: &[],
+    quotes: &['"', '\''],
+    markers_need_word_start: true,
+    markers_only_at_line_start: false,
+    skips_fences: false,
+};
+
+const SLASH: ScanRules = ScanRules {
+    line_markers: &["//"],
+    blocks: &[("/*", "*/")],
+    quotes: &['"', '\'', '`'],
+    markers_need_word_start: false,
+    markers_only_at_line_start: false,
+    skips_fences: false,
+};
+
+const SLASH_AND_MARKUP: ScanRules = ScanRules {
+    blocks: &[("/*", "*/"), ("<!--", "-->")],
+    ..SLASH
+};
+
+const INI: ScanRules = ScanRules {
+    line_markers: &[";", "#"],
+    blocks: &[],
+    quotes: &[],
+    markers_need_word_start: false,
+    markers_only_at_line_start: true,
+    skips_fences: false,
+};
+
+const SQL: ScanRules = ScanRules {
+    line_markers: &["--"],
+    blocks: &[("/*", "*/")],
+    quotes: &['\'', '"'],
+    ..BLANK_RULES
+};
+
+const MARKDOWN: ScanRules = ScanRules {
+    line_markers: &[],
+    blocks: &[("<!--", "-->")],
+    quotes: &[],
+    skips_fences: true,
+    ..BLANK_RULES
+};
+
+const LISP: ScanRules = ScanRules {
+    line_markers: &[";"],
+    blocks: &[],
+    quotes: &['"'],
+    ..BLANK_RULES
+};
+
+const VIM: ScanRules = ScanRules {
+    line_markers: &["\""],
+    ..INI
+};
+
+const BLANK_RULES: ScanRules = ScanRules {
+    line_markers: &[],
+    blocks: &[],
+    quotes: &[],
+    markers_need_word_start: false,
+    markers_only_at_line_start: false,
+    skips_fences: false,
+};
 
 /// The syntax facts the checker needs about one language.
 pub(crate) struct Syntax {
@@ -60,6 +144,12 @@ impl Language {
             "gemfile" | "rakefile" | "brewfile" | "podfile" | "vagrantfile" => Some(Language::Ruby),
             ".bashrc" | ".bash_profile" | ".zshrc" | ".zprofile" | ".zshenv" | ".zlogin"
             | ".profile" | ".envrc" => Some(Language::Bash),
+            "makefile" | "gnumakefile" | "dockerfile" | "containerfile" | "justfile"
+            | "cmakelists.txt" => Some(Language::HashComments),
+            ".vimrc" | ".gvimrc" => Some(Language::Vim),
+            _ if name.starts_with("dockerfile.") || name.starts_with("containerfile.") => {
+                Some(Language::HashComments)
+            }
             _ => None,
         }
     }
@@ -75,12 +165,27 @@ impl Language {
                 "node" => Some(Language::JavaScript),
                 "deno" | "bun" => Some(Language::TypeScript),
                 "ruby" => Some(Language::Ruby),
+                "perl" => Some(Language::HashComments),
                 _ => None,
             })
     }
 
     fn from_extension(extension: &str) -> Option<Language> {
         match extension {
+            "toml" | "mk" | "dockerfile" | "containerfile" | "cfg" | "conf" | "properties"
+            | "env" | "gitignore" | "gitattributes" | "dockerignore" | "editorconfig" | "pl"
+            | "pm" | "r" | "ps1" | "fish" | "cmake" | "tmux" | "just" => {
+                Some(Language::HashComments)
+            }
+            "scss" | "less" | "sass" | "proto" | "groovy" | "gradle" | "zig" | "kdl" => {
+                Some(Language::SlashComments)
+            }
+            "vue" | "svelte" => Some(Language::SlashAndMarkupComments),
+            "ini" => Some(Language::Ini),
+            "sql" => Some(Language::Sql),
+            "md" | "markdown" | "mdx" => Some(Language::Markdown),
+            "clj" | "cljs" | "cljc" | "edn" | "el" | "lisp" | "scm" => Some(Language::Lisp),
+            "vim" => Some(Language::Vim),
             "sh" | "bash" | "zsh" | "ksh" | "bats" => Some(Language::Bash),
             "css" => Some(Language::Css),
             "ex" | "exs" => Some(Language::Elixir),
@@ -112,8 +217,16 @@ impl Language {
         }
     }
 
-    pub(crate) fn syntax(self) -> Syntax {
-        match self {
+    pub(crate) fn grammar(self) -> Grammar {
+        let syntax = match self {
+            Language::HashComments => return Grammar::Scan(&HASH),
+            Language::SlashComments => return Grammar::Scan(&SLASH),
+            Language::SlashAndMarkupComments => return Grammar::Scan(&SLASH_AND_MARKUP),
+            Language::Ini => return Grammar::Scan(&INI),
+            Language::Sql => return Grammar::Scan(&SQL),
+            Language::Markdown => return Grammar::Scan(&MARKDOWN),
+            Language::Lisp => return Grammar::Scan(&LISP),
+            Language::Vim => return Grammar::Scan(&VIM),
             Language::Bash => no_doc_syntax(SupportLang::Bash),
             Language::Css => no_doc_syntax(SupportLang::Css),
             Language::Elixir => no_doc_syntax(SupportLang::Elixir),
@@ -192,7 +305,8 @@ impl Language {
                 string_statement_kinds: &[],
                 string_docstrings: false,
             },
-        }
+        };
+        Grammar::Ast(syntax)
     }
 }
 
