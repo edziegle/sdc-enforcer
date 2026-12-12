@@ -91,3 +91,29 @@ fn all_flag_checks_unchanged_files() {
         "lib.rs:2: comment\n"
     );
 }
+
+#[test]
+fn outside_a_git_repo_is_an_error() {
+    let not_a_repo = TempDir::new().expect("temp dir");
+
+    let output = enforce(not_a_repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not a git repository"));
+}
+
+#[test]
+fn repo_without_commits_treats_staged_files_as_changed() {
+    let repo = TempDir::new().expect("temp dir");
+    git(repo.path(), &["init", "--quiet"]);
+    fs::write(repo.path().join("lib.rs"), "fn main() {\n    // hello\n}\n").expect("write file");
+    git(repo.path(), &["add", "lib.rs"]);
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "lib.rs:2: comment\n"
+    );
+}

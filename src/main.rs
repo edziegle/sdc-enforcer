@@ -9,21 +9,30 @@ use sdc_enforcer::{ChangedLines, Language, ViolationKind, check};
 
 use crate::config::Config;
 
+const SETUP_ERROR: u8 = 2;
+
 fn main() -> ExitCode {
-    let limits = match Config::load() {
-        Ok(config) => config.limits(),
+    match enforce() {
+        Ok(false) => ExitCode::SUCCESS,
+        Ok(true) => ExitCode::FAILURE,
         Err(error) => {
-            eprintln!("{error}");
-            return ExitCode::from(2);
+            eprintln!("sdc-enforcer: {error}");
+            ExitCode::from(SETUP_ERROR)
         }
-    };
+    }
+}
+
+/// Prints every violation and reports whether there were any.
+fn enforce() -> Result<bool, String> {
+    git::ensure_inside_repo()?;
+    let limits = Config::load()?.limits();
     let targets: Vec<(String, ChangedLines)> = if env::args().any(|arg| arg == "--all") {
-        git::all_files()
+        git::all_files()?
             .into_iter()
             .map(|path| (path, ChangedLines::All))
             .collect()
     } else {
-        git::changed_lines()
+        git::changed_lines()?
             .into_iter()
             .map(|(path, lines)| (path, ChangedLines::Only(lines)))
             .collect()
@@ -41,11 +50,7 @@ fn main() -> ExitCode {
             println!("{path}:{}: {}", violation.line, describe(&violation.kind));
         }
     }
-    if found_violation {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    Ok(found_violation)
 }
 
 fn describe(kind: &ViolationKind) -> String {
