@@ -24,7 +24,8 @@ fn main() -> ExitCode {
 
 /// Prints every violation and reports whether there were any.
 fn enforce() -> Result<bool, String> {
-    git::ensure_inside_repo()?;
+    let root = git::repo_root()?;
+    env::set_current_dir(&root).map_err(|error| format!("cannot enter {root}: {error}"))?;
     let limits = Config::load()?.limits();
     let targets: Vec<(String, ChangedLines)> = if env::args().any(|arg| arg == "--all") {
         git::all_files()?
@@ -32,10 +33,7 @@ fn enforce() -> Result<bool, String> {
             .map(|path| (path, ChangedLines::All))
             .collect()
     } else {
-        git::changed_lines()?
-            .into_iter()
-            .map(|(path, lines)| (path, ChangedLines::Only(lines)))
-            .collect()
+        git::changed_files()?.into_iter().collect()
     };
     let mut found_violation = false;
     for (path, changed) in targets {

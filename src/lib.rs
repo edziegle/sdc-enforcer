@@ -75,8 +75,13 @@ pub fn check(
             continue;
         }
         let words = count_doc_words(&text);
+        let line_marker = line_doc_marker(&text);
         match docstrings.last_mut() {
-            Some(previous) if previous.last_line + 1 == first_line => {
+            Some(previous)
+                if line_marker.is_some()
+                    && previous.line_marker == line_marker
+                    && previous.last_line + 1 == first_line =>
+            {
                 previous.last_line = last_line;
                 previous.words += words;
             }
@@ -84,6 +89,7 @@ pub fn check(
                 first_line,
                 last_line,
                 words,
+                line_marker,
             }),
         }
     }
@@ -101,6 +107,13 @@ struct Docstring {
     first_line: usize,
     last_line: usize,
     words: usize,
+    line_marker: Option<&'static str>,
+}
+
+fn line_doc_marker(comment: &str) -> Option<&'static str> {
+    ["///", "//!"]
+        .into_iter()
+        .find(|marker| comment.starts_with(marker))
 }
 
 impl Docstring {

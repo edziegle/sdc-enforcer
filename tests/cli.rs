@@ -117,3 +117,36 @@ fn repo_without_commits_treats_staged_files_as_changed() {
         "lib.rs:2: comment\n"
     );
 }
+
+#[test]
+fn untracked_file_is_checked_by_default() {
+    let repo = repo_with_committed("main.rs", "fn main() {}\n");
+    fs::write(repo.path().join("new.rs"), "fn new() {\n    // hello\n}\n").expect("write file");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "new.rs:2: comment\n"
+    );
+}
+
+#[test]
+fn runs_from_a_subdirectory() {
+    let repo = repo_with_committed(".sdc-enforcer.toml", "max-lines = 1\n");
+    fs::create_dir(repo.path().join("src")).expect("make dir");
+    fs::write(
+        repo.path().join("src/lib.rs"),
+        "/// One.\n/// Two.\nfn main() {}\n",
+    )
+    .expect("write file");
+
+    let output = enforce(&repo.path().join("src"), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "src/lib.rs:1: docstring has 2 lines, max 1\n"
+    );
+}

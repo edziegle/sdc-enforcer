@@ -88,3 +88,16 @@ fn docstring_with_any_changed_line_is_checked_whole() {
         }]
     );
 }
+
+#[test]
+fn adjacent_module_and_item_docs_are_capped_separately() {
+    let limits = Limits {
+        max_words: 50,
+        max_lines: 1,
+    };
+    let source = "//! The module.\n/// The function.\nfn main() {}\n";
+
+    let violations = check(source, Language::Rust, &limits, &ChangedLines::All);
+
+    assert_eq!(violations, vec![]);
+}

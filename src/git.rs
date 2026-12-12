@@ -3,13 +3,31 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
-/// Fails unless the current directory is inside a git work tree.
-pub fn ensure_inside_repo() -> Result<(), String> {
-    run(&["rev-parse", "--is-inside-work-tree"]).map(|_| ())
+use sdc_enforcer::ChangedLines;
+
+/// The top-level directory of the work tree containing the current directory.
+pub fn repo_root() -> Result<String, String> {
+    Ok(run(&["rev-parse", "--show-toplevel"])?
+        .trim_end()
+        .to_string())
 }
 
-/// Lines added or altered in each changed file, relative to `HEAD`, or to nothing before the first commit.
-pub fn changed_lines() -> Result<BTreeMap<String, BTreeSet<usize>>, String> {
+/// The lines to check in each file changed since `HEAD`, including every line of untracked files.
+pub fn changed_files() -> Result<BTreeMap<String, ChangedLines>, String> {
+    let mut changed: BTreeMap<String, ChangedLines> = changed_lines()?
+        .into_iter()
+        .map(|(path, lines)| (path, ChangedLines::Only(lines)))
+        .collect();
+    let untracked = run(&["ls-files", "--others", "--exclude-standard"])?;
+    changed.extend(
+        untracked
+            .lines()
+            .map(|path| (path.to_string(), ChangedLines::All)),
+    );
+    Ok(changed)
+}
+
+fn changed_lines() -> Result<BTreeMap<String, BTreeSet<usize>>, String> {
     let base = diff_base()?;
     let diff = run(&["diff", &base, "--unified=0", "--no-color", "--no-ext-diff"])?;
     Ok(parse_unified_zero_diff(&diff))
