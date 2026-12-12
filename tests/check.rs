@@ -170,3 +170,12 @@ fn go_doc_comment_is_allowed_and_body_comment_is_not() {
         }]
     );
 }
+
+#[test]
+fn block_doc_enclosure_lines_do_not_count_toward_the_line_cap() {
+    let source = "/**\n * One.\n * Two.\n * Three.\n */\nfn main() {}\n";
+
+    let violations = check(source, Language::Rust, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(violations, vec![]);
+}

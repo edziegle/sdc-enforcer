@@ -104,11 +104,13 @@ pub fn check(
             {
                 previous.last_line = last_line;
                 previous.words += words;
+                previous.content_lines += count_content_lines(&text);
             }
             _ => docstrings.push(Docstring {
                 first_line,
                 last_line,
                 words,
+                content_lines: count_content_lines(&text),
                 line_marker,
             }),
         }
@@ -125,6 +127,7 @@ pub fn check(
                 first_line,
                 last_line,
                 words: count_string_words(&text),
+                content_lines: count_content_lines(&text),
                 line_marker: None,
             });
         } else if changed.touches(first_line, last_line)
@@ -214,16 +217,31 @@ fn count_string_words(literal: &str) -> usize {
     unquoted.split_whitespace().count()
 }
 
+fn count_content_lines(docstring: &str) -> usize {
+    docstring
+        .lines()
+        .filter(|line| !is_enclosure(line.trim()))
+        .count()
+}
+
+fn is_enclosure(line: &str) -> bool {
+    let unprefixed = line.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let quote = ["\"\"\"", "'''", "\"", "'"].contains(&unprefixed);
+    let block = ["/**", "/*!", "*/", "**/"].contains(&line);
+    quote || block
+}
+
 struct Docstring {
     first_line: usize,
     last_line: usize,
     words: usize,
+    content_lines: usize,
     line_marker: Option<&'static str>,
 }
 
 impl Docstring {
     fn violations(&self, limits: &Limits) -> Vec<Violation> {
-        let lines = self.last_line - self.first_line + 1;
+        let lines = self.content_lines;
         let too_many_lines =
             (lines > limits.max_lines).then_some(ViolationKind::DocstringTooManyLines {
                 lines,

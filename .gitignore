@@ -1,2 +1,10 @@
 /target
 /.worktrees
+/.claude
+**/*.rs.bk
+*.pdb
+mutants.out*/
+.DS_Store
+.idea/
+.vscode/
+*.swp
