@@ -242,3 +242,39 @@ fn language_is_chosen_by_extension() {
         "main.go:4: comment\n"
     );
 }
+
+#[test]
+fn added_line_that_looks_like_a_diff_header_does_not_redirect_hunks() {
+    let repo = repo_with_committed(
+        "lib.rs",
+        "const S: &str = \"x\";\nfn a() {}\nfn b() {}\nfn c() {\n}\n",
+    );
+    fs::write(
+        repo.path().join("lib.rs"),
+        "const S: &str = \"\n++ other.rs\n\";\nfn a() {}\nfn b() {}\nfn c() {\n    // hi\n}\n",
+    )
+    .expect("edit file");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "lib.rs:7: comment\n"
+    );
+}
+
+#[test]
+fn copied_file_counts_as_wholly_new_despite_copy_detection() {
+    let original = "fn a() {\n    // old\n}\nfn b() {}\nfn c() {}\nfn d() {}\n";
+    let repo = repo_with_committed("a.rs", original);
+    git(repo.path(), &["config", "diff.renames", "copies"]);
+    fs::write(repo.path().join("a.rs"), format!("{original}fn e() {{}}\n")).expect("edit file");
+    fs::write(repo.path().join("b.rs"), original).expect("copy file");
+    git(repo.path(), &["add", "a.rs", "b.rs"]);
+
+    let output = enforce(repo.path(), &["--staged"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "b.rs:2: comment\n");
+}

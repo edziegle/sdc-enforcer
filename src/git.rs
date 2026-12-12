@@ -78,7 +78,10 @@ fn changed_lines(extra_args: &[&str]) -> Result<BTreeMap<String, BTreeSet<usize>
     let mut combined: Option<BTreeMap<String, BTreeSet<usize>>> = None;
     for base in diff_bases()? {
         let mut args = vec![
+            "-c",
+            "diff.renames=true",
             "diff",
+            "--find-renames",
             "--unified=0",
             "--no-color",
             "--no-ext-diff",
@@ -133,10 +136,15 @@ fn run(args: &[&str]) -> Result<String, String> {
 fn parse_unified_zero_diff(diff: &str) -> BTreeMap<String, BTreeSet<usize>> {
     let mut changed: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     let mut current_file: Option<String> = None;
+    let mut in_file_header = false;
     for line in diff.lines() {
-        if let Some(path) = line.strip_prefix("+++ ") {
+        if line.starts_with("diff --git ") {
+            in_file_header = true;
+            current_file = None;
+        } else if let (true, Some(path)) = (in_file_header, line.strip_prefix("+++ ")) {
             current_file = (path != "/dev/null").then(|| path.to_string());
         } else if let (Some(hunk), Some(file)) = (line.strip_prefix("@@ "), &current_file) {
+            in_file_header = false;
             changed
                 .entry(file.clone())
                 .or_default()
