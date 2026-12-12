@@ -278,3 +278,26 @@ fn copied_file_counts_as_wholly_new_despite_copy_detection() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "b.rs:2: comment\n");
 }
+
+#[test]
+fn language_is_chosen_by_file_name_and_shebang() {
+    let repo = repo_with_committed("README", "x\n");
+    fs::write(
+        repo.path().join("Gemfile"),
+        "source \"https://rubygems.org\"\n# no\n",
+    )
+    .expect("write file");
+    fs::write(
+        repo.path().join("tool"),
+        "#!/usr/bin/env python3\nprint(1)\n# no\n",
+    )
+    .expect("write file");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "Gemfile:2: comment\ntool:3: comment\n"
+    );
+}

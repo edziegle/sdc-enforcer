@@ -36,7 +36,7 @@ fn enforce() -> Result<bool, String> {
     };
     let mut found_violation = false;
     for target in targets {
-        let Some(language) = Language::from_path(&target.path) else {
+        let Some(language) = Language::detect(&target.path, &target.source) else {
             continue;
         };
         for violation in check(&target.source, language, &limits, &target.changed) {

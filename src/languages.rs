@@ -47,9 +47,39 @@ pub(crate) struct Syntax {
 }
 
 impl Language {
-    /// The language of the file at `path`, judged by its extension.
-    pub fn from_path(path: &str) -> Option<Language> {
-        let extension = path.rsplit_once('.')?.1;
+    /// The language of the file at `path`, judged by its name, extension, or shebang line.
+    pub fn detect(path: &str, source: &str) -> Option<Language> {
+        let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+        Language::from_file_name(&name)
+            .or_else(|| Language::from_extension(name.rsplit_once('.')?.1))
+            .or_else(|| Language::from_shebang(source))
+    }
+
+    fn from_file_name(name: &str) -> Option<Language> {
+        match name {
+            "gemfile" | "rakefile" | "brewfile" | "podfile" | "vagrantfile" => Some(Language::Ruby),
+            ".bashrc" | ".bash_profile" | ".zshrc" | ".zprofile" | ".zshenv" | ".zlogin"
+            | ".profile" | ".envrc" => Some(Language::Bash),
+            _ => None,
+        }
+    }
+
+    fn from_shebang(source: &str) -> Option<Language> {
+        let interpreter_line = source.lines().next()?.strip_prefix("#!")?;
+        interpreter_line
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .map(|word| word.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'))
+            .find_map(|interpreter| match interpreter {
+                "python" | "uv" => Some(Language::Python),
+                "bash" | "sh" | "zsh" | "dash" | "ksh" => Some(Language::Bash),
+                "node" => Some(Language::JavaScript),
+                "deno" | "bun" => Some(Language::TypeScript),
+                "ruby" => Some(Language::Ruby),
+                _ => None,
+            })
+    }
+
+    fn from_extension(extension: &str) -> Option<Language> {
         match extension {
             "sh" | "bash" | "zsh" | "ksh" | "bats" => Some(Language::Bash),
             "css" => Some(Language::Css),
