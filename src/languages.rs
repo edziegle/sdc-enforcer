@@ -5,6 +5,17 @@ use ast_grep_language::SupportLang;
 /// A language the enforcer can parse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
+    Bash,
+    Css,
+    Elixir,
+    Haskell,
+    Hcl,
+    Html,
+    Json,
+    Lua,
+    Nix,
+    Ruby,
+    Yaml,
     C,
     Cpp,
     CSharp,
@@ -39,6 +50,17 @@ impl Language {
     pub fn from_path(path: &str) -> Option<Language> {
         let extension = path.rsplit_once('.')?.1;
         match extension {
+            "sh" | "bash" | "zsh" | "ksh" | "bats" => Some(Language::Bash),
+            "css" => Some(Language::Css),
+            "ex" | "exs" => Some(Language::Elixir),
+            "hs" => Some(Language::Haskell),
+            "hcl" | "tf" | "tfvars" => Some(Language::Hcl),
+            "html" | "htm" | "xhtml" | "xml" | "svg" | "plist" | "xsd" => Some(Language::Html),
+            "json" | "jsonc" | "json5" => Some(Language::Json),
+            "lua" => Some(Language::Lua),
+            "nix" => Some(Language::Nix),
+            "rb" | "rake" | "gemspec" => Some(Language::Ruby),
+            "yml" | "yaml" => Some(Language::Yaml),
             "c" | "h" => Some(Language::C),
             "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "ino" => Some(Language::Cpp),
             "cs" => Some(Language::CSharp),
@@ -61,6 +83,17 @@ impl Language {
 
     pub(crate) fn syntax(self) -> Syntax {
         match self {
+            Language::Bash => no_doc_syntax(SupportLang::Bash),
+            Language::Css => no_doc_syntax(SupportLang::Css),
+            Language::Elixir => no_doc_syntax(SupportLang::Elixir),
+            Language::Haskell => no_doc_syntax(SupportLang::Haskell),
+            Language::Hcl => no_doc_syntax(SupportLang::Hcl),
+            Language::Html => no_doc_syntax(SupportLang::Html),
+            Language::Json => no_doc_syntax(SupportLang::Json),
+            Language::Lua => no_doc_syntax(SupportLang::Lua),
+            Language::Nix => no_doc_syntax(SupportLang::Nix),
+            Language::Ruby => no_doc_syntax(SupportLang::Ruby),
+            Language::Yaml => no_doc_syntax(SupportLang::Yaml),
             Language::C => triple_slash(SupportLang::C, &["comment"], &["compound_statement"]),
             Language::Cpp => triple_slash(SupportLang::Cpp, &["comment"], &["compound_statement"]),
             Language::CSharp => triple_slash(SupportLang::CSharp, &["comment"], &["block"]),
@@ -130,6 +163,18 @@ impl Language {
                 string_docstrings: false,
             },
         }
+    }
+}
+
+fn no_doc_syntax(parser: SupportLang) -> Syntax {
+    Syntax {
+        parser,
+        comment_kinds: &["comment"],
+        body_kinds: &[],
+        is_doc: |_| false,
+        is_inner_doc: |_| false,
+        line_doc_markers: &[],
+        string_docstrings: false,
     }
 }
 

@@ -84,3 +84,29 @@ fn triple_slash_languages_allow_doc_lines_and_flag_body_comments() {
         assert_eq!(comment_lines(source, language), vec![4], "{language:?}");
     }
 }
+
+#[test]
+fn languages_without_doc_syntax_flag_every_comment() {
+    let cases = [
+        (Language::Bash, "#!/bin/bash\necho hi\n# no\n"),
+        (Language::Css, "a {\n  color: red;\n  /* no */\n}\n"),
+        (
+            Language::Elixir,
+            "defmodule A do\n  def f, do: 1\n  # no\nend\n",
+        ),
+        (Language::Haskell, "module A where\nf = 1\n-- no\n"),
+        (
+            Language::Hcl,
+            "variable \"a\" {\n  type = string\n  # no\n}\n",
+        ),
+        (Language::Html, "<p>\n  hi\n  <!-- no -->\n</p>\n"),
+        (Language::Json, "{\n  \"a\": 1\n  // no\n}\n"),
+        (Language::Lua, "local a = 1\nprint(a)\n-- no\n"),
+        (Language::Nix, "{\n  a = 1;\n  # no\n}\n"),
+        (Language::Ruby, "def f\n  1\n  # no\nend\n"),
+        (Language::Yaml, "a: 1\nb: 2\n# no\n"),
+    ];
+    for (language, source) in cases {
+        assert_eq!(comment_lines(source, language), vec![3], "{language:?}");
+    }
+}
