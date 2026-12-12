@@ -1,6 +1,7 @@
 //! Reads changed files and lines from git.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::process::Command;
 
 use sdc_enforcer::ChangedLines;
@@ -12,9 +13,16 @@ pub fn repo_root() -> Result<String, String> {
         .to_string())
 }
 
-/// The lines to check in each file changed since `HEAD`, including every line of untracked files.
-pub fn changed_files() -> Result<BTreeMap<String, ChangedLines>, String> {
-    let mut changed: BTreeMap<String, ChangedLines> = changed_lines()?
+/// A file to check: where it is, its text, and which of its lines changed.
+pub struct Target {
+    pub path: String,
+    pub source: String,
+    pub changed: ChangedLines,
+}
+
+/// Work-tree files changed since `HEAD`, with untracked files wholly changed.
+pub fn work_tree_targets() -> Result<Vec<Target>, String> {
+    let mut changed: BTreeMap<String, ChangedLines> = changed_lines(&[])?
         .into_iter()
         .map(|(path, lines)| (path, ChangedLines::Only(lines)))
         .collect();
@@ -24,13 +32,61 @@ pub fn changed_files() -> Result<BTreeMap<String, ChangedLines>, String> {
             .lines()
             .map(|path| (path.to_string(), ChangedLines::All)),
     );
-    Ok(changed)
+    Ok(read_work_tree(changed))
 }
 
-fn changed_lines() -> Result<BTreeMap<String, BTreeSet<usize>>, String> {
+/// Staged files changed since `HEAD`, read from the index.
+pub fn staged_targets() -> Result<Vec<Target>, String> {
+    let mut targets = Vec::new();
+    for (path, lines) in changed_lines(&["--cached"])? {
+        let source = run(&["cat-file", "blob", &format!(":{path}")])?;
+        targets.push(Target {
+            path,
+            source,
+            changed: ChangedLines::Only(lines),
+        });
+    }
+    Ok(targets)
+}
+
+/// Every tracked or untracked file that git does not ignore, wholly changed.
+pub fn all_targets() -> Result<Vec<Target>, String> {
+    let listing = run(&["ls-files", "--cached", "--others", "--exclude-standard"])?;
+    Ok(read_work_tree(
+        listing
+            .lines()
+            .map(|path| (path.to_string(), ChangedLines::All))
+            .collect(),
+    ))
+}
+
+fn read_work_tree(changed: BTreeMap<String, ChangedLines>) -> Vec<Target> {
+    changed
+        .into_iter()
+        .filter_map(|(path, changed)| {
+            let source = fs::read_to_string(&path).ok()?;
+            Some(Target {
+                path,
+                source,
+                changed,
+            })
+        })
+        .collect()
+}
+
+fn changed_lines(extra_args: &[&str]) -> Result<BTreeMap<String, BTreeSet<usize>>, String> {
     let base = diff_base()?;
-    let diff = run(&["diff", &base, "--unified=0", "--no-color", "--no-ext-diff"])?;
-    Ok(parse_unified_zero_diff(&diff))
+    let mut args = vec![
+        "diff",
+        "--unified=0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-prefix",
+    ];
+    args.extend_from_slice(extra_args);
+    args.push(&base);
+    Ok(parse_unified_zero_diff(&run(&args)?))
 }
 
 fn diff_base() -> Result<String, String> {
@@ -42,14 +98,9 @@ fn diff_base() -> Result<String, String> {
     }
 }
 
-/// Every tracked or untracked file that git does not ignore.
-pub fn all_files() -> Result<Vec<String>, String> {
-    let listing = run(&["ls-files", "--cached", "--others", "--exclude-standard"])?;
-    Ok(listing.lines().map(str::to_string).collect())
-}
-
 fn run(args: &[&str]) -> Result<String, String> {
     let output = Command::new("git")
+        .args(["-c", "core.quotePath=false"])
         .args(args)
         .output()
         .map_err(|error| format!("cannot run git: {error}"))?;
@@ -65,7 +116,7 @@ fn parse_unified_zero_diff(diff: &str) -> BTreeMap<String, BTreeSet<usize>> {
     let mut current_file: Option<String> = None;
     for line in diff.lines() {
         if let Some(path) = line.strip_prefix("+++ ") {
-            current_file = path.strip_prefix("b/").map(str::to_string);
+            current_file = (path != "/dev/null").then(|| path.to_string());
         } else if let (Some(hunk), Some(file)) = (line.strip_prefix("@@ "), &current_file) {
             changed
                 .entry(file.clone())

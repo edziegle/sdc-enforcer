@@ -2,10 +2,9 @@ mod config;
 mod git;
 
 use std::env;
-use std::fs;
 use std::process::ExitCode;
 
-use sdc_enforcer::{ChangedLines, Language, ViolationKind, check};
+use sdc_enforcer::{Language, ViolationKind, check};
 
 use crate::config::Config;
 
@@ -27,25 +26,27 @@ fn enforce() -> Result<bool, String> {
     let root = git::repo_root()?;
     env::set_current_dir(&root).map_err(|error| format!("cannot enter {root}: {error}"))?;
     let limits = Config::load()?.limits();
-    let targets: Vec<(String, ChangedLines)> = if env::args().any(|arg| arg == "--all") {
-        git::all_files()?
-            .into_iter()
-            .map(|path| (path, ChangedLines::All))
-            .collect()
+    let args: Vec<String> = env::args().skip(1).collect();
+    let targets = if args.iter().any(|arg| arg == "--all") {
+        git::all_targets()?
+    } else if args.iter().any(|arg| arg == "--staged") {
+        git::staged_targets()?
     } else {
-        git::changed_files()?.into_iter().collect()
+        git::work_tree_targets()?
     };
     let mut found_violation = false;
-    for (path, changed) in targets {
-        if !path.ends_with(".rs") {
+    for target in targets {
+        if !target.path.ends_with(".rs") {
             continue;
         }
-        let Ok(source) = fs::read_to_string(&path) else {
-            continue;
-        };
-        for violation in check(&source, Language::Rust, &limits, &changed) {
+        for violation in check(&target.source, Language::Rust, &limits, &target.changed) {
             found_violation = true;
-            println!("{path}:{}: {}", violation.line, describe(&violation.kind));
+            println!(
+                "{}:{}: {}",
+                target.path,
+                violation.line,
+                describe(&violation.kind)
+            );
         }
     }
     Ok(found_violation)

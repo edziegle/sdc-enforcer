@@ -150,3 +150,52 @@ fn runs_from_a_subdirectory() {
         "src/lib.rs:1: docstring has 2 lines, max 1\n"
     );
 }
+
+#[test]
+fn staged_flag_checks_the_index_not_the_work_tree() {
+    let repo = repo_with_committed("lib.rs", "fn main() {\n}\n");
+    fs::write(repo.path().join("lib.rs"), "fn main() {\n    // hello\n}\n").expect("edit file");
+    git(repo.path(), &["add", "lib.rs"]);
+    fs::write(repo.path().join("lib.rs"), "fn main() {\n}\n").expect("revert work tree");
+
+    let output = enforce(repo.path(), &["--staged"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "lib.rs:2: comment\n"
+    );
+}
+
+#[test]
+fn non_ascii_path_is_checked() {
+    let repo = repo_with_committed("café.rs", "fn main() {\n}\n");
+    fs::write(
+        repo.path().join("café.rs"),
+        "fn main() {\n    // hello\n}\n",
+    )
+    .expect("edit file");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "café.rs:2: comment\n"
+    );
+}
+
+#[test]
+fn user_diff_prefix_settings_do_not_hide_changes() {
+    let repo = repo_with_committed("lib.rs", "fn main() {\n}\n");
+    git(repo.path(), &["config", "diff.noprefix", "true"]);
+    fs::write(repo.path().join("lib.rs"), "fn main() {\n    // hello\n}\n").expect("edit file");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "lib.rs:2: comment\n"
+    );
+}
