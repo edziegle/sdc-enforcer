@@ -20,6 +20,7 @@ pub enum Language {
     Nix,
     Ruby,
     Yaml,
+    HelmValues,
     C,
     Cpp,
     CSharp,
@@ -298,6 +299,12 @@ impl Language {
                 ..no_doc_syntax(SupportLang::Ruby)
             },
             Language::Yaml => no_doc_syntax(SupportLang::Yaml),
+            Language::HelmValues => Syntax {
+                is_doc: |comment| comment.starts_with("# --"),
+                line_doc_markers: &["# --"],
+                doc_continuation: Some("#"),
+                ..no_doc_syntax(SupportLang::Yaml)
+            },
             Language::C => triple_slash(SupportLang::C, &["comment"], &["compound_statement"]),
             Language::Cpp => triple_slash(SupportLang::Cpp, &["comment"], &["compound_statement"]),
             Language::CSharp => triple_slash(SupportLang::CSharp, &["comment"], &["block"]),

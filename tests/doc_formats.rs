@@ -109,3 +109,13 @@ fn terraform_descriptions_are_capped_and_comments_are_not_docs() {
         vec![comment_at(2), too_many_lines_at(3, 4)]
     );
 }
+
+#[test]
+fn helm_doc_comments_are_capped_and_other_comments_are_not_docs() {
+    let source = "# -- One.\n# Two.\n# Three.\n# Four.\nreplicas: 1\nimage:\n  # -- The tag.\n  tag: v1\n  # no\n  pull: Always\n";
+
+    assert_eq!(
+        violations(source, Language::HelmValues),
+        vec![too_many_lines_at(1, 4), comment_at(9)]
+    );
+}
