@@ -59,7 +59,7 @@ pub fn check(
 ) -> Vec<Violation> {
     let syntax = match language.grammar() {
         Grammar::Ast(syntax) => syntax,
-        Grammar::Scan(rules) => return check_scanned(source, rules, changed),
+        Grammar::Scan(rules) => return check_scanned(source, rules, limits, changed),
     };
     let is_comment = |kind: &str| syntax.comment_kinds.contains(&kind);
     let tree = syntax.parser.ast_grep(source);
@@ -178,23 +178,50 @@ pub fn check(
 fn check_scanned(
     source: &str,
     rules: &scanner::ScanRules,
+    limits: &Limits,
     changed: &ChangedLines,
 ) -> Vec<Violation> {
-    scanner::scan(rules, source)
-        .into_iter()
-        .filter(|comment| changed.touches(comment.first_line, comment.last_line))
-        .filter(|comment| {
-            !directives::is_directive(
-                &comment.text,
-                comment.first_line,
-                source_line(source, comment.first_line),
-            )
-        })
-        .map(|comment| Violation {
-            line: comment.first_line,
-            kind: ViolationKind::Comment,
-        })
-        .collect()
+    let mut violations = Vec::new();
+    let mut docstrings: Vec<Docstring> = Vec::new();
+    for comment in scanner::scan(rules, source) {
+        let line = source_line(source, comment.first_line);
+        let is_doc_line = rules
+            .doc_line_marker
+            .is_some_and(|marker| line.trim_start().starts_with(marker));
+        if is_doc_line {
+            match docstrings.last_mut() {
+                Some(previous) if previous.last_line + 1 == comment.first_line => {
+                    previous.last_line = comment.last_line;
+                    previous.words += count_doc_words(&comment.text);
+                    previous.content_lines += 1;
+                }
+                _ => docstrings.push(Docstring {
+                    first_line: comment.first_line,
+                    last_line: comment.last_line,
+                    words: count_doc_words(&comment.text),
+                    content_lines: 1,
+                    line_marker: rules.doc_line_marker,
+                }),
+            }
+            continue;
+        }
+        if changed.touches(comment.first_line, comment.last_line)
+            && !directives::is_directive(&comment.text, comment.first_line, line)
+        {
+            violations.push(Violation {
+                line: comment.first_line,
+                kind: ViolationKind::Comment,
+            });
+        }
+    }
+    violations.extend(
+        docstrings
+            .iter()
+            .filter(|docstring| changed.touches(docstring.first_line, docstring.last_line))
+            .flat_map(|docstring| docstring.violations(limits)),
+    );
+    violations.sort_by_key(|violation| violation.line);
+    violations
 }
 
 fn source_line(source: &str, line: usize) -> &str {
@@ -289,9 +316,9 @@ impl Docstring {
     }
 }
 
-const DOC_MARKERS: [&str; 15] = [
-    "///", "//!", "//", "/**", "/*!", "*/", "*", "#", "-- |", "-- ^", "-- $", "-- *", "{-|", "---",
-    "--",
+const DOC_MARKERS: [&str; 16] = [
+    "///", "//!", "//", "/**", "/*!", "*/", "*", "#'", "#", "-- |", "-- ^", "-- $", "-- *", "{-|",
+    "---", "--",
 ];
 
 fn count_doc_words(comment: &str) -> usize {

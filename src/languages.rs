@@ -44,6 +44,7 @@ pub enum Language {
     Markdown,
     Lisp,
     Vim,
+    R,
 }
 
 /// How the checker finds comments in one language.
@@ -59,6 +60,7 @@ const HASH: ScanRules = ScanRules {
     markers_need_word_start: true,
     markers_only_at_line_start: false,
     skips_fences: false,
+    doc_line_marker: None,
 };
 
 const SLASH: ScanRules = ScanRules {
@@ -68,11 +70,17 @@ const SLASH: ScanRules = ScanRules {
     markers_need_word_start: false,
     markers_only_at_line_start: false,
     skips_fences: false,
+    doc_line_marker: None,
 };
 
 const SLASH_AND_MARKUP: ScanRules = ScanRules {
     blocks: &[("/*", "*/"), ("<!--", "-->")],
     ..SLASH
+};
+
+const R: ScanRules = ScanRules {
+    doc_line_marker: Some("#'"),
+    ..HASH
 };
 
 const INI: ScanRules = ScanRules {
@@ -82,6 +90,7 @@ const INI: ScanRules = ScanRules {
     markers_need_word_start: false,
     markers_only_at_line_start: true,
     skips_fences: false,
+    doc_line_marker: None,
 };
 
 const SQL: ScanRules = ScanRules {
@@ -118,6 +127,7 @@ const BLANK_RULES: ScanRules = ScanRules {
     markers_need_word_start: false,
     markers_only_at_line_start: false,
     skips_fences: false,
+    doc_line_marker: None,
 };
 
 /// A node in a parsed source file.
@@ -181,9 +191,7 @@ impl Language {
         match extension {
             "toml" | "mk" | "dockerfile" | "containerfile" | "cfg" | "conf" | "properties"
             | "env" | "gitignore" | "gitattributes" | "dockerignore" | "editorconfig" | "pl"
-            | "pm" | "r" | "ps1" | "fish" | "cmake" | "tmux" | "just" => {
-                Some(Language::HashComments)
-            }
+            | "pm" | "ps1" | "fish" | "cmake" | "tmux" | "just" => Some(Language::HashComments),
             "scss" | "less" | "sass" | "proto" | "groovy" | "gradle" | "zig" | "kdl" => {
                 Some(Language::SlashComments)
             }
@@ -193,6 +201,7 @@ impl Language {
             "md" | "markdown" | "mdx" => Some(Language::Markdown),
             "clj" | "cljs" | "cljc" | "edn" | "el" | "lisp" | "scm" => Some(Language::Lisp),
             "vim" => Some(Language::Vim),
+            "r" => Some(Language::R),
             "sh" | "bash" | "zsh" | "ksh" | "bats" => Some(Language::Bash),
             "css" => Some(Language::Css),
             "ex" | "exs" => Some(Language::Elixir),
@@ -234,6 +243,7 @@ impl Language {
             Language::Markdown => return Grammar::Scan(&MARKDOWN),
             Language::Lisp => return Grammar::Scan(&LISP),
             Language::Vim => return Grammar::Scan(&VIM),
+            Language::R => return Grammar::Scan(&R),
             Language::Bash => no_doc_syntax(SupportLang::Bash),
             Language::Css => no_doc_syntax(SupportLang::Css),
             Language::Elixir => Syntax {

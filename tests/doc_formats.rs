@@ -79,3 +79,13 @@ fn elixir_doc_attributes_are_capped_and_comments_are_not_docs() {
         vec![too_many_lines_at(2, 4), comment_at(9)]
     );
 }
+
+#[test]
+fn roxygen_lines_are_docs_and_other_r_comments_are_not() {
+    let source = "#' One.\n#' Two.\n#' Three.\n#' Four.\nf <- function(x) {\n  # no\n  x\n}\n";
+
+    assert_eq!(
+        violations(source, Language::R),
+        vec![too_many_lines_at(1, 4), comment_at(6)]
+    );
+}

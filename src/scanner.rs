@@ -8,6 +8,7 @@ pub(crate) struct ScanRules {
     pub markers_need_word_start: bool,
     pub markers_only_at_line_start: bool,
     pub skips_fences: bool,
+    pub doc_line_marker: Option<&'static str>,
 }
 
 /// A comment found by the scanner, with its 1-based line span.
