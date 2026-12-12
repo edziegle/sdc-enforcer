@@ -64,5 +64,18 @@ fn ldoc_comments_continue_across_plain_lines_and_function_comments_are_not_docs(
 fn haddock_docs_are_capped() {
     let source = "-- | One.\n-- Two.\n-- Three.\n-- Four.\nf :: Int\nf = 1\n";
 
-    assert_eq!(violations(source, Language::Haskell), vec![too_many_lines_at(1, 4)]);
+    assert_eq!(
+        violations(source, Language::Haskell),
+        vec![too_many_lines_at(1, 4)]
+    );
+}
+
+#[test]
+fn elixir_doc_attributes_are_capped_and_comments_are_not_docs() {
+    let source = "defmodule A do\n  @moduledoc \"\"\"\n  One.\n  Two.\n  Three.\n  Four.\n  \"\"\"\n\n  # no\n  @doc \"Does f.\"\n  def f, do: 1\nend\n";
+
+    assert_eq!(
+        violations(source, Language::Elixir),
+        vec![too_many_lines_at(2, 4), comment_at(9)]
+    );
 }

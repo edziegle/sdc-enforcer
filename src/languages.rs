@@ -1,5 +1,7 @@
 //! How each supported language spells comments, docs and function bodies.
 
+use ast_grep_core::Node;
+use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
 use crate::scanner::ScanRules;
@@ -118,6 +120,9 @@ const BLANK_RULES: ScanRules = ScanRules {
     skips_fences: false,
 };
 
+/// A node in a parsed source file.
+pub(crate) type SyntaxNode<'a> = Node<'a, StrDoc<SupportLang>>;
+
 /// The syntax facts the checker needs about one language.
 pub(crate) struct Syntax {
     pub parser: SupportLang,
@@ -129,6 +134,7 @@ pub(crate) struct Syntax {
     pub string_statement_kinds: &'static [&'static str],
     pub string_docstrings: bool,
     pub doc_continuation: Option<&'static str>,
+    pub is_doc_string: fn(&SyntaxNode) -> bool,
 }
 
 impl Language {
@@ -230,7 +236,10 @@ impl Language {
             Language::Vim => return Grammar::Scan(&VIM),
             Language::Bash => no_doc_syntax(SupportLang::Bash),
             Language::Css => no_doc_syntax(SupportLang::Css),
-            Language::Elixir => no_doc_syntax(SupportLang::Elixir),
+            Language::Elixir => Syntax {
+                is_doc_string: is_elixir_doc_attribute,
+                ..no_doc_syntax(SupportLang::Elixir)
+            },
             Language::Haskell => Syntax {
                 comment_kinds: &["comment", "haddock"],
                 body_kinds: &["bind", "function"],
@@ -292,6 +301,7 @@ impl Language {
                 string_statement_kinds: &[],
                 string_docstrings: false,
                 doc_continuation: None,
+                is_doc_string: |_| false,
             },
             Language::Java => javadoc(
                 SupportLang::Java,
@@ -322,6 +332,7 @@ impl Language {
                 string_statement_kinds: &["string", "concatenated_string"],
                 string_docstrings: true,
                 doc_continuation: None,
+                is_doc_string: |_| false,
             },
             Language::Rust => Syntax {
                 parser: SupportLang::Rust,
@@ -333,10 +344,29 @@ impl Language {
                 string_statement_kinds: &[],
                 string_docstrings: false,
                 doc_continuation: None,
+                is_doc_string: |_| false,
             },
         };
         Grammar::Ast(syntax)
     }
+}
+
+fn is_elixir_doc_attribute(node: &SyntaxNode) -> bool {
+    let attribute_call = node
+        .parent()
+        .filter(|arguments| arguments.kind() == "arguments")
+        .and_then(|arguments| arguments.parent())
+        .filter(|call| call.kind() == "call");
+    let Some(call) = attribute_call else {
+        return false;
+    };
+    let names_doc = call
+        .child(0)
+        .is_some_and(|name| matches!(name.text().as_ref(), "doc" | "moduledoc" | "typedoc"));
+    let is_attribute = call.parent().is_some_and(|operator| {
+        operator.kind() == "unary_operator" && operator.text().starts_with('@')
+    });
+    matches!(node.kind().as_ref(), "string" | "sigil") && names_doc && is_attribute
 }
 
 fn no_doc_syntax(parser: SupportLang) -> Syntax {
@@ -350,6 +380,7 @@ fn no_doc_syntax(parser: SupportLang) -> Syntax {
         string_statement_kinds: &[],
         string_docstrings: false,
         doc_continuation: None,
+        is_doc_string: |_| false,
     }
 }
 
@@ -375,6 +406,7 @@ fn javadoc(
         string_statement_kinds: &[],
         string_docstrings: false,
         doc_continuation: None,
+        is_doc_string: |_| false,
     }
 }
 
@@ -393,6 +425,7 @@ fn triple_slash(
         string_statement_kinds: &[],
         string_docstrings: false,
         doc_continuation: None,
+        is_doc_string: |_| false,
     }
 }
 

@@ -130,6 +130,17 @@ pub fn check(
             }),
         }
     }
+    for node in root.dfs().filter(|node| (syntax.is_doc_string)(node)) {
+        let text = node.text();
+        let first_line = node.start_pos().line() + 1;
+        docstrings.push(Docstring {
+            first_line,
+            last_line: first_line + text.lines().count() - 1,
+            words: count_string_words(&text),
+            content_lines: count_content_lines(&text),
+            line_marker: None,
+        });
+    }
     let string_statements = root
         .dfs()
         .filter(|node| is_string_statement(node, syntax.string_statement_kinds));
