@@ -5,8 +5,21 @@ use ast_grep_language::SupportLang;
 /// A language the enforcer can parse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
+    C,
+    Cpp,
+    CSharp,
+    Dart,
     Go,
+    Java,
+    JavaScript,
+    Kotlin,
+    Php,
     Rust,
+    Scala,
+    Solidity,
+    Swift,
+    Tsx,
+    TypeScript,
 }
 
 /// The syntax facts the checker needs about one language.
@@ -24,14 +37,45 @@ impl Language {
     pub fn from_path(path: &str) -> Option<Language> {
         let extension = path.rsplit_once('.')?.1;
         match extension {
+            "c" | "h" => Some(Language::C),
+            "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "ino" => Some(Language::Cpp),
+            "cs" => Some(Language::CSharp),
+            "dart" => Some(Language::Dart),
             "go" => Some(Language::Go),
+            "java" => Some(Language::Java),
+            "js" | "mjs" | "cjs" | "jsx" => Some(Language::JavaScript),
+            "kt" | "kts" => Some(Language::Kotlin),
+            "php" => Some(Language::Php),
             "rs" => Some(Language::Rust),
+            "scala" | "sc" | "sbt" => Some(Language::Scala),
+            "sol" => Some(Language::Solidity),
+            "swift" => Some(Language::Swift),
+            "tsx" => Some(Language::Tsx),
+            "ts" | "mts" | "cts" => Some(Language::TypeScript),
             _ => None,
         }
     }
 
     pub(crate) fn syntax(self) -> Syntax {
         match self {
+            Language::C => triple_slash(SupportLang::C, &["comment"], &["compound_statement"]),
+            Language::Cpp => triple_slash(SupportLang::Cpp, &["comment"], &["compound_statement"]),
+            Language::CSharp => triple_slash(SupportLang::CSharp, &["comment"], &["block"]),
+            Language::Dart => triple_slash(
+                SupportLang::Dart,
+                &["comment", "documentation_comment"],
+                &["block", "function_body"],
+            ),
+            Language::Solidity => triple_slash(
+                SupportLang::Solidity,
+                &["comment"],
+                &["function_body", "block_statement"],
+            ),
+            Language::Swift => triple_slash(
+                SupportLang::Swift,
+                &["comment", "multiline_comment"],
+                &["function_body", "lambda_literal"],
+            ),
             Language::Go => Syntax {
                 parser: SupportLang::Go,
                 comment_kinds: &["comment"],
@@ -40,6 +84,29 @@ impl Language {
                 is_inner_doc: |_| false,
                 line_doc_markers: &["//"],
             },
+            Language::Java => javadoc(
+                SupportLang::Java,
+                &["line_comment", "block_comment"],
+                &["block", "constructor_body"],
+            ),
+            Language::JavaScript => {
+                javadoc(SupportLang::JavaScript, &["comment"], &["statement_block"])
+            }
+            Language::Kotlin => javadoc(
+                SupportLang::Kotlin,
+                &["line_comment", "multiline_comment"],
+                &["function_body", "lambda_literal"],
+            ),
+            Language::Php => javadoc(SupportLang::Php, &["comment"], &["compound_statement"]),
+            Language::Scala => javadoc(
+                SupportLang::Scala,
+                &["comment", "block_comment"],
+                &["block"],
+            ),
+            Language::Tsx => javadoc(SupportLang::Tsx, &["comment"], &["statement_block"]),
+            Language::TypeScript => {
+                javadoc(SupportLang::TypeScript, &["comment"], &["statement_block"])
+            }
             Language::Rust => Syntax {
                 parser: SupportLang::Rust,
                 comment_kinds: &["line_comment", "block_comment"],
@@ -52,13 +119,48 @@ impl Language {
     }
 }
 
+fn javadoc(
+    parser: SupportLang,
+    comment_kinds: &'static [&'static str],
+    body_kinds: &'static [&'static str],
+) -> Syntax {
+    Syntax {
+        parser,
+        comment_kinds,
+        body_kinds,
+        is_doc: is_javadoc,
+        is_inner_doc: |_| false,
+        line_doc_markers: &[],
+    }
+}
+
+fn triple_slash(
+    parser: SupportLang,
+    comment_kinds: &'static [&'static str],
+    body_kinds: &'static [&'static str],
+) -> Syntax {
+    Syntax {
+        parser,
+        comment_kinds,
+        body_kinds,
+        is_doc: |comment| is_triple_slash(comment) || is_javadoc(comment),
+        is_inner_doc: |_| false,
+        line_doc_markers: &["///"],
+    }
+}
+
+fn is_triple_slash(comment: &str) -> bool {
+    comment.starts_with("///") && !comment.starts_with("////")
+}
+
+fn is_javadoc(comment: &str) -> bool {
+    comment.starts_with("/**") && !comment.starts_with("/***") && !comment.starts_with("/**/")
+}
+
 fn is_rust_inner_doc(comment: &str) -> bool {
     comment.starts_with("//!") || comment.starts_with("/*!")
 }
 
 fn is_rust_doc(comment: &str) -> bool {
-    let outer_line = comment.starts_with("///") && !comment.starts_with("////");
-    let outer_block =
-        comment.starts_with("/**") && !comment.starts_with("/***") && comment != "/**/";
-    outer_line || outer_block || is_rust_inner_doc(comment)
+    is_triple_slash(comment) || is_javadoc(comment) || is_rust_inner_doc(comment)
 }
