@@ -89,3 +89,13 @@ fn roxygen_lines_are_docs_and_other_r_comments_are_not() {
         vec![too_many_lines_at(1, 4), comment_at(6)]
     );
 }
+
+#[test]
+fn clojure_docstrings_are_capped_and_semicolon_comments_are_not_docs() {
+    let source = "(ns a.core \"The namespace.\")\n(defn f\n  \"One.\n  Two.\n  Three.\n  Four.\"\n  [x]\n  ; no\n  x)\n";
+
+    assert_eq!(
+        violations(source, Language::Clojure),
+        vec![too_many_lines_at(3, 4), comment_at(8)]
+    );
+}

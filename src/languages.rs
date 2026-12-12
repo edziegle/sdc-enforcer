@@ -4,7 +4,7 @@ use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
-use crate::scanner::ScanRules;
+use crate::scanner::{self, ScanRules};
 
 /// A language the enforcer can parse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +45,7 @@ pub enum Language {
     Lisp,
     Vim,
     R,
+    Clojure,
 }
 
 /// How the checker finds comments in one language.
@@ -61,6 +62,7 @@ const HASH: ScanRules = ScanRules {
     markers_only_at_line_start: false,
     skips_fences: false,
     doc_line_marker: None,
+    find_doc_strings: |_| Vec::new(),
 };
 
 const SLASH: ScanRules = ScanRules {
@@ -71,11 +73,17 @@ const SLASH: ScanRules = ScanRules {
     markers_only_at_line_start: false,
     skips_fences: false,
     doc_line_marker: None,
+    find_doc_strings: |_| Vec::new(),
 };
 
 const SLASH_AND_MARKUP: ScanRules = ScanRules {
     blocks: &[("/*", "*/"), ("<!--", "-->")],
     ..SLASH
+};
+
+const CLOJURE: ScanRules = ScanRules {
+    find_doc_strings: scanner::clojure_doc_strings,
+    ..LISP
 };
 
 const R: ScanRules = ScanRules {
@@ -91,6 +99,7 @@ const INI: ScanRules = ScanRules {
     markers_only_at_line_start: true,
     skips_fences: false,
     doc_line_marker: None,
+    find_doc_strings: |_| Vec::new(),
 };
 
 const SQL: ScanRules = ScanRules {
@@ -128,6 +137,7 @@ const BLANK_RULES: ScanRules = ScanRules {
     markers_only_at_line_start: false,
     skips_fences: false,
     doc_line_marker: None,
+    find_doc_strings: |_| Vec::new(),
 };
 
 /// A node in a parsed source file.
@@ -199,7 +209,8 @@ impl Language {
             "ini" => Some(Language::Ini),
             "sql" => Some(Language::Sql),
             "md" | "markdown" | "mdx" => Some(Language::Markdown),
-            "clj" | "cljs" | "cljc" | "edn" | "el" | "lisp" | "scm" => Some(Language::Lisp),
+            "clj" | "cljs" | "cljc" | "edn" => Some(Language::Clojure),
+            "el" | "lisp" | "scm" => Some(Language::Lisp),
             "vim" => Some(Language::Vim),
             "r" => Some(Language::R),
             "sh" | "bash" | "zsh" | "ksh" | "bats" => Some(Language::Bash),
@@ -244,6 +255,7 @@ impl Language {
             Language::Lisp => return Grammar::Scan(&LISP),
             Language::Vim => return Grammar::Scan(&VIM),
             Language::R => return Grammar::Scan(&R),
+            Language::Clojure => return Grammar::Scan(&CLOJURE),
             Language::Bash => no_doc_syntax(SupportLang::Bash),
             Language::Css => no_doc_syntax(SupportLang::Css),
             Language::Elixir => Syntax {

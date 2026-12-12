@@ -1,5 +1,9 @@
 //! Finds comments by scanning text, for formats without an AST parser.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 /// How one text format spells comments and strings.
 pub(crate) struct ScanRules {
     pub line_markers: &'static [&'static str],
@@ -9,6 +13,7 @@ pub(crate) struct ScanRules {
     pub markers_only_at_line_start: bool,
     pub skips_fences: bool,
     pub doc_line_marker: Option<&'static str>,
+    pub find_doc_strings: fn(&str) -> Vec<ScannedComment>,
 }
 
 /// A comment found by the scanner, with its 1-based line span.
@@ -164,4 +169,39 @@ pub(crate) fn scan(rules: &ScanRules, source: &str) -> Vec<ScannedComment> {
 
 fn char_len_at(line: &str, index: usize) -> usize {
     line[index..].chars().next().map_or(1, char::len_utf8)
+}
+
+static CLOJURE_DOC_FORM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\((?:defn-?|defmacro|defmulti|defprotocol|ns)\s+(?:\^\S+\s+)*[^\s()\[\]"]+\s+""#)
+        .expect("clojure doc form pattern compiles")
+});
+
+/// The docstrings of Clojure definitions and namespaces in `source`.
+pub(crate) fn clojure_doc_strings(source: &str) -> Vec<ScannedComment> {
+    CLOJURE_DOC_FORM
+        .find_iter(source)
+        .filter_map(|form| {
+            let opening_quote = form.end() - 1;
+            let closing_quote = closing_quote_after(source, opening_quote)?;
+            let line_of = |offset: usize| source[..offset].matches('\n').count() + 1;
+            Some(ScannedComment {
+                first_line: line_of(opening_quote),
+                last_line: line_of(closing_quote),
+                text: source[opening_quote..=closing_quote].to_string(),
+            })
+        })
+        .collect()
+}
+
+fn closing_quote_after(source: &str, opening_quote: usize) -> Option<usize> {
+    let mut escaped = false;
+    for (offset, character) in source[opening_quote + 1..].char_indices() {
+        match character {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => return Some(opening_quote + 1 + offset),
+            _ => {}
+        }
+    }
+    None
 }

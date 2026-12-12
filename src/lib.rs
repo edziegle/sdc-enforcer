@@ -214,6 +214,17 @@ fn check_scanned(
             });
         }
     }
+    docstrings.extend(
+        (rules.find_doc_strings)(source)
+            .into_iter()
+            .map(|doc| Docstring {
+                first_line: doc.first_line,
+                last_line: doc.last_line,
+                words: count_string_words(&doc.text),
+                content_lines: count_content_lines(&doc.text),
+                line_marker: None,
+            }),
+    );
     violations.extend(
         docstrings
             .iter()
