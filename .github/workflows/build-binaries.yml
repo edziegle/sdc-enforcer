@@ -1,0 +1,134 @@
+name: Build the binaries
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag to build, like v0.1.0
+        required: true
+        type: string
+
+permissions: {}
+
+env:
+  MISE_TASK_RUN_AUTO_INSTALL: false
+
+jobs:
+  verify-tag:
+    name: Verify the tag is a version on main
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: verify
+        name: Require the tag on main, naming Cargo.toml's version
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$TAG isn't on main"; exit 1; }
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          [[ "v$version" == "$TAG" ]] || { echo "::error::$TAG holds version $version"; exit 1; }
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ inputs.tag }}
+
+  binary:
+    name: Build ${{ matrix.target }}
+    needs: verify-tag
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04, archive: tar.gz }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm, archive: tar.gz }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel, archive: tar.gz }
+          - { target: aarch64-apple-darwin, runner: macos-15, archive: tar.gz }
+          - { target: x86_64-pc-windows-msvc, runner: windows-2025, archive: zip }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify-tag.outputs.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: rust
+          cache: false
+      - name: Build the release binary
+        run: cargo build --release --locked
+      - name: Pack the binary with the README and LICENSE
+        run: |
+          staging=$(mktemp -d)
+          cp "target/release/sdc-enforcer$EXE" README.md LICENSE "$staging/"
+          if [[ "$ARCHIVE" == zip ]]; then
+            (cd "$staging" && 7z a -tzip "$GITHUB_WORKSPACE/sdc-enforcer-$TARGET.zip" .)
+          else
+            tar -czf "sdc-enforcer-$TARGET.tar.gz" -C "$staging" .
+          fi
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCHIVE: ${{ matrix.archive }}
+          EXE: ${{ runner.os == 'Windows' && '.exe' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-${{ matrix.target }}
+          path: sdc-enforcer-${{ matrix.target }}.${{ matrix.archive }}
+          if-no-files-found: error
+          retention-days: 7
+
+  sbom:
+    name: Write the SBOM
+    needs: verify-tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify-tag.outputs.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: syft
+          cache: false
+      - run: mise run sbom sdc-enforcer.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sdc-enforcer.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+
+  attest:
+    name: Attest provenance and the SBOM
+    needs: [binary, sbom]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: binary-*
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: sdc-enforcer-*
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: sdc-enforcer-*
+          sbom-path: sdc-enforcer.cdx.json

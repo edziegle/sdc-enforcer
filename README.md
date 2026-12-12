@@ -55,6 +55,26 @@ Docstrings are still useful, but without care or scrutiny agents will just use t
 - Helm: `# --` comments in `values.yaml` (helm-docs)
 - GitHub Actions: `description`
 
+## Install
+
+With [mise](https://mise.jdx.dev):
+
+```sh
+mise use github:edziegle/sdc-enforcer
+```
+
+Or download the archive for your platform from the [latest release](https://github.com/edziegle/sdc-enforcer/releases/latest). Each release has binaries for Linux (x86_64, arm64), macOS (Intel, Apple silicon) and Windows (x86_64), plus `SHA256SUMS` and a CycloneDX SBOM.
+
+### Verify a download
+
+Every archive carries a build provenance attestation and an SBOM attestation, signed by the release's build workflow. Check one with the GitHub CLI:
+
+```sh
+gh attestation verify sdc-enforcer-aarch64-apple-darwin.tar.gz -R edziegle/sdc-enforcer \
+  --signer-workflow edziegle/sdc-enforcer/.github/workflows/build-binaries.yml \
+  --source-ref refs/heads/main
+```
+
 ## Usage
 
 TODO
