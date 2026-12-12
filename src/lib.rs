@@ -77,6 +77,21 @@ pub fn check(
         let own_line = starts_its_line(source, node.range().start);
         let documents_something = (syntax.is_inner_doc)(&text)
             || node.next_all().any(|sibling| !is_comment(&sibling.kind()));
+        let continues_doc = !in_body
+            && own_line
+            && syntax
+                .doc_continuation
+                .is_some_and(|marker| text.starts_with(marker))
+            && docstrings.last().is_some_and(|previous| {
+                previous.line_marker.is_some() && previous.last_line + 1 == first_line
+            });
+        if continues_doc {
+            let previous = docstrings.last_mut().expect("continued docstring exists");
+            previous.last_line = last_line;
+            previous.words += count_doc_words(&text);
+            previous.content_lines += count_content_lines(&text);
+            continue;
+        }
         if in_body || !own_line || !documents_something || !(syntax.is_doc)(&text) {
             if !changed.touches(first_line, last_line) {
                 continue;
@@ -263,7 +278,10 @@ impl Docstring {
     }
 }
 
-const DOC_MARKERS: [&str; 8] = ["///", "//!", "//", "/**", "/*!", "*/", "*", "#"];
+const DOC_MARKERS: [&str; 15] = [
+    "///", "//!", "//", "/**", "/*!", "*/", "*", "#", "-- |", "-- ^", "-- $", "-- *", "{-|", "---",
+    "--",
+];
 
 fn count_doc_words(comment: &str) -> usize {
     comment

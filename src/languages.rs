@@ -128,6 +128,7 @@ pub(crate) struct Syntax {
     pub line_doc_markers: &'static [&'static str],
     pub string_statement_kinds: &'static [&'static str],
     pub string_docstrings: bool,
+    pub doc_continuation: Option<&'static str>,
 }
 
 impl Language {
@@ -230,11 +231,31 @@ impl Language {
             Language::Bash => no_doc_syntax(SupportLang::Bash),
             Language::Css => no_doc_syntax(SupportLang::Css),
             Language::Elixir => no_doc_syntax(SupportLang::Elixir),
-            Language::Haskell => no_doc_syntax(SupportLang::Haskell),
+            Language::Haskell => Syntax {
+                comment_kinds: &["comment", "haddock"],
+                body_kinds: &["bind", "function"],
+                is_doc: |comment| {
+                    ["-- |", "-- ^", "-- $", "-- *", "{-|"]
+                        .iter()
+                        .any(|marker| comment.starts_with(marker))
+                },
+                is_inner_doc: |comment| {
+                    ["-- ^", "-- $", "-- *"]
+                        .iter()
+                        .any(|marker| comment.starts_with(marker))
+                },
+                ..no_doc_syntax(SupportLang::Haskell)
+            },
             Language::Hcl => no_doc_syntax(SupportLang::Hcl),
             Language::Html => no_doc_syntax(SupportLang::Html),
             Language::Json => no_doc_syntax(SupportLang::Json),
-            Language::Lua => no_doc_syntax(SupportLang::Lua),
+            Language::Lua => Syntax {
+                body_kinds: &["function_declaration", "function_definition"],
+                is_doc: |comment| comment.starts_with("---") && !comment.starts_with("----"),
+                line_doc_markers: &["---"],
+                doc_continuation: Some("--"),
+                ..no_doc_syntax(SupportLang::Lua)
+            },
             Language::Nix => no_doc_syntax(SupportLang::Nix),
             Language::Ruby => Syntax {
                 body_kinds: &["method", "singleton_method", "block", "do_block", "lambda"],
@@ -270,6 +291,7 @@ impl Language {
                 line_doc_markers: &["//"],
                 string_statement_kinds: &[],
                 string_docstrings: false,
+                doc_continuation: None,
             },
             Language::Java => javadoc(
                 SupportLang::Java,
@@ -299,6 +321,7 @@ impl Language {
                 line_doc_markers: &[],
                 string_statement_kinds: &["string", "concatenated_string"],
                 string_docstrings: true,
+                doc_continuation: None,
             },
             Language::Rust => Syntax {
                 parser: SupportLang::Rust,
@@ -309,6 +332,7 @@ impl Language {
                 line_doc_markers: &["///", "//!"],
                 string_statement_kinds: &[],
                 string_docstrings: false,
+                doc_continuation: None,
             },
         };
         Grammar::Ast(syntax)
@@ -325,6 +349,7 @@ fn no_doc_syntax(parser: SupportLang) -> Syntax {
         line_doc_markers: &[],
         string_statement_kinds: &[],
         string_docstrings: false,
+        doc_continuation: None,
     }
 }
 
@@ -349,6 +374,7 @@ fn javadoc(
         line_doc_markers: &[],
         string_statement_kinds: &[],
         string_docstrings: false,
+        doc_continuation: None,
     }
 }
 
@@ -366,6 +392,7 @@ fn triple_slash(
         line_doc_markers: &["///"],
         string_statement_kinds: &[],
         string_docstrings: false,
+        doc_continuation: None,
     }
 }
 

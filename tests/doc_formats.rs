@@ -37,5 +37,32 @@ fn ruby_doc_markers_are_not_words_and_lines_are_capped() {
     let over_lines = "# One.\n# Two.\n# Three.\n# Four.\ndef f\nend\n";
 
     assert_eq!(violations(&at_cap, Language::Ruby), vec![]);
-    assert_eq!(violations(over_lines, Language::Ruby), vec![too_many_lines_at(1, 4)]);
+    assert_eq!(
+        violations(over_lines, Language::Ruby),
+        vec![too_many_lines_at(1, 4)]
+    );
+}
+
+#[test]
+fn haddock_docs_are_docs_and_binding_comments_are_not() {
+    let source = "-- | A thing.\n-- More.\nf :: Int\nf = 1\n  where\n    -- no\n    g = 2\n";
+
+    assert_eq!(violations(source, Language::Haskell), vec![comment_at(6)]);
+}
+
+#[test]
+fn ldoc_comments_continue_across_plain_lines_and_function_comments_are_not_docs() {
+    let source = "--- A thing.\n-- More.\n-- Even more.\n-- Most.\nlocal function f()\n  -- no\n  return 1\nend\n";
+
+    assert_eq!(
+        violations(source, Language::Lua),
+        vec![too_many_lines_at(1, 4), comment_at(6)]
+    );
+}
+
+#[test]
+fn haddock_docs_are_capped() {
+    let source = "-- | One.\n-- Two.\n-- Three.\n-- Four.\nf :: Int\nf = 1\n";
+
+    assert_eq!(violations(source, Language::Haskell), vec![too_many_lines_at(1, 4)]);
 }
