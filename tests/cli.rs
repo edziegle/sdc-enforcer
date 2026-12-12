@@ -1,0 +1,93 @@
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+use tempfile::TempDir;
+
+const HERMETIC_GIT: [(&str, &str); 2] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+];
+
+fn git(repo: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(repo)
+        .envs(HERMETIC_GIT)
+        .output()
+        .expect("git runs")
+        .status;
+    assert!(status.success(), "git {args:?} failed");
+}
+
+fn repo_with_committed(path: &str, contents: &str) -> TempDir {
+    let repo = TempDir::new().expect("temp dir");
+    git(repo.path(), &["init", "--quiet"]);
+    fs::write(repo.path().join(path), contents).expect("write file");
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "--quiet", "-m", "base"]);
+    repo
+}
+
+fn enforce(repo: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_sdc-enforcer"))
+        .args(args)
+        .current_dir(repo)
+        .envs(HERMETIC_GIT)
+        .output()
+        .expect("enforcer runs")
+}
+
+#[test]
+fn comment_added_to_tracked_file_fails() {
+    let repo = repo_with_committed("lib.rs", "fn main() {\n}\n");
+    fs::write(repo.path().join("lib.rs"), "fn main() {\n    // hello\n}\n").expect("edit file");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "lib.rs:2: comment\n"
+    );
+}
+
+#[test]
+fn caps_come_from_repo_config() {
+    let repo = repo_with_committed(".sdc-enforcer.toml", "max-lines = 1\nmax-words = 50\n");
+    fs::write(
+        repo.path().join("lib.rs"),
+        "/// One.\n/// Two.\nfn main() {}\n",
+    )
+    .expect("write file");
+    git(repo.path(), &["add", "lib.rs"]);
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "lib.rs:1: docstring has 2 lines, max 1\n"
+    );
+}
+
+#[test]
+fn all_flag_checks_unchanged_files() {
+    let repo = repo_with_committed("lib.rs", "fn main() {\n    // hello\n}\n");
+
+    let output = enforce(repo.path(), &["--all"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "lib.rs:2: comment\n"
+    );
+}

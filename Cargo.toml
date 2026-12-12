@@ -1,0 +1,13 @@
+[package]
+name = "sdc-enforcer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ast-grep-core = "0.51.3"
+ast-grep-language = "0.51.3"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"
