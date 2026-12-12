@@ -1,16 +1,13 @@
 //! Finds comments and over-long docstrings in source code.
 
 mod directives;
+mod languages;
+
+pub use languages::Language;
 
 use std::collections::BTreeSet;
 
 use ast_grep_core::tree_sitter::LanguageExt;
-use ast_grep_language::SupportLang;
-
-/// A language the enforcer can parse.
-pub enum Language {
-    Rust,
-}
 
 /// Caps on a single docstring.
 pub struct Limits {
@@ -51,26 +48,28 @@ pub enum ViolationKind {
 /// Reports every violation on the checked lines of `source`.
 pub fn check(
     source: &str,
-    _language: Language,
+    language: Language,
     limits: &Limits,
     changed: &ChangedLines,
 ) -> Vec<Violation> {
-    let tree = SupportLang::Rust.ast_grep(source);
+    let syntax = language.syntax();
+    let is_comment = |kind: &str| syntax.comment_kinds.contains(&kind);
+    let tree = syntax.parser.ast_grep(source);
     let mut violations = Vec::new();
     let mut docstrings: Vec<Docstring> = Vec::new();
     let root = tree.root();
-    let comments = root.dfs().filter(|node| is_comment_kind(&node.kind()));
+    let comments = root.dfs().filter(|node| is_comment(&node.kind()));
     for node in comments {
         let text = node.text().trim_end().to_string();
         let first_line = node.start_pos().line() + 1;
         let last_line = first_line + text.lines().count() - 1;
-        let in_body = node.ancestors().any(|ancestor| ancestor.kind() == "block");
+        let in_body = node
+            .ancestors()
+            .any(|ancestor| syntax.body_kinds.contains(&ancestor.kind().as_ref()));
         let own_line = starts_its_line(source, node.range().start);
-        let documents_something = is_inner_doc(&text)
-            || node
-                .next_all()
-                .any(|sibling| !is_comment_kind(&sibling.kind()));
-        if in_body || !own_line || !documents_something || !is_rust_doc(&text) {
+        let documents_something = (syntax.is_inner_doc)(&text)
+            || node.next_all().any(|sibling| !is_comment(&sibling.kind()));
+        if in_body || !own_line || !documents_something || !(syntax.is_doc)(&text) {
             if !changed.touches(first_line, last_line) {
                 continue;
             }
@@ -85,7 +84,11 @@ pub fn check(
             continue;
         }
         let words = count_doc_words(&text);
-        let line_marker = line_doc_marker(&text);
+        let line_marker = syntax
+            .line_doc_markers
+            .iter()
+            .copied()
+            .find(|marker| text.starts_with(marker));
         match docstrings.last_mut() {
             Some(previous)
                 if line_marker.is_some()
@@ -120,12 +123,6 @@ struct Docstring {
     line_marker: Option<&'static str>,
 }
 
-fn line_doc_marker(comment: &str) -> Option<&'static str> {
-    ["///", "//!"]
-        .into_iter()
-        .find(|marker| comment.starts_with(marker))
-}
-
 impl Docstring {
     fn violations(&self, limits: &Limits) -> Vec<Violation> {
         let lines = self.last_line - self.first_line + 1;
@@ -150,7 +147,7 @@ impl Docstring {
     }
 }
 
-const DOC_MARKERS: [&str; 6] = ["///", "//!", "/**", "/*!", "*/", "*"];
+const DOC_MARKERS: [&str; 7] = ["///", "//!", "//", "/**", "/*!", "*/", "*"];
 
 fn count_doc_words(comment: &str) -> usize {
     comment
@@ -167,24 +164,9 @@ fn count_doc_words(comment: &str) -> usize {
         .sum()
 }
 
-fn is_comment_kind(kind: &str) -> bool {
-    matches!(kind, "line_comment" | "block_comment")
-}
-
-fn is_inner_doc(comment: &str) -> bool {
-    comment.starts_with("//!") || comment.starts_with("/*!")
-}
-
 fn starts_its_line(source: &str, offset: usize) -> bool {
     let line_start = source[..offset]
         .rfind('\n')
         .map_or(0, |newline| newline + 1);
     source[line_start..offset].trim().is_empty()
-}
-
-fn is_rust_doc(comment: &str) -> bool {
-    let outer_line = comment.starts_with("///") && !comment.starts_with("////");
-    let outer_block =
-        comment.starts_with("/**") && !comment.starts_with("/***") && comment != "/**/";
-    outer_line || outer_block || is_inner_doc(comment)
 }

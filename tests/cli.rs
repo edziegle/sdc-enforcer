@@ -224,3 +224,21 @@ fn lines_merged_from_another_branch_are_not_this_change() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "");
     assert_eq!(output.status.code(), Some(0));
 }
+
+#[test]
+fn language_is_chosen_by_extension() {
+    let repo = repo_with_committed("main.go", "package main\n\nfunc main() {\n}\n");
+    fs::write(
+        repo.path().join("main.go"),
+        "package main\n\nfunc main() {\n\t// hi\n}\n",
+    )
+    .expect("edit file");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "main.go:4: comment\n"
+    );
+}

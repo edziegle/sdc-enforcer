@@ -155,3 +155,18 @@ fn tool_directive_is_allowed() {
 
     assert_eq!(violations, vec![]);
 }
+
+#[test]
+fn go_doc_comment_is_allowed_and_body_comment_is_not() {
+    let source = "package main\n\n// Main runs the program.\nfunc main() {\n\t// say hi\n}\n";
+
+    let violations = check(source, Language::Go, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(
+        violations,
+        vec![Violation {
+            line: 5,
+            kind: ViolationKind::Comment,
+        }]
+    );
+}

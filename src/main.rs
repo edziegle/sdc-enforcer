@@ -36,10 +36,10 @@ fn enforce() -> Result<bool, String> {
     };
     let mut found_violation = false;
     for target in targets {
-        if !target.path.ends_with(".rs") {
+        let Some(language) = Language::from_path(&target.path) else {
             continue;
-        }
-        for violation in check(&target.source, Language::Rust, &limits, &target.changed) {
+        };
+        for violation in check(&target.source, language, &limits, &target.changed) {
             found_violation = true;
             println!(
                 "{}:{}: {}",
