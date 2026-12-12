@@ -14,6 +14,7 @@ pub enum Language {
     JavaScript,
     Kotlin,
     Php,
+    Python,
     Rust,
     Scala,
     Solidity,
@@ -30,6 +31,7 @@ pub(crate) struct Syntax {
     pub is_doc: fn(&str) -> bool,
     pub is_inner_doc: fn(&str) -> bool,
     pub line_doc_markers: &'static [&'static str],
+    pub string_docstrings: bool,
 }
 
 impl Language {
@@ -46,6 +48,7 @@ impl Language {
             "js" | "mjs" | "cjs" | "jsx" => Some(Language::JavaScript),
             "kt" | "kts" => Some(Language::Kotlin),
             "php" => Some(Language::Php),
+            "py" | "pyi" | "pyw" => Some(Language::Python),
             "rs" => Some(Language::Rust),
             "scala" | "sc" | "sbt" => Some(Language::Scala),
             "sol" => Some(Language::Solidity),
@@ -83,6 +86,7 @@ impl Language {
                 is_doc: |comment| comment.starts_with("//"),
                 is_inner_doc: |_| false,
                 line_doc_markers: &["//"],
+                string_docstrings: false,
             },
             Language::Java => javadoc(
                 SupportLang::Java,
@@ -107,6 +111,15 @@ impl Language {
             Language::TypeScript => {
                 javadoc(SupportLang::TypeScript, &["comment"], &["statement_block"])
             }
+            Language::Python => Syntax {
+                parser: SupportLang::Python,
+                comment_kinds: &["comment"],
+                body_kinds: &[],
+                is_doc: |_| false,
+                is_inner_doc: |_| false,
+                line_doc_markers: &[],
+                string_docstrings: true,
+            },
             Language::Rust => Syntax {
                 parser: SupportLang::Rust,
                 comment_kinds: &["line_comment", "block_comment"],
@@ -114,6 +127,7 @@ impl Language {
                 is_doc: is_rust_doc,
                 is_inner_doc: is_rust_inner_doc,
                 line_doc_markers: &["///", "//!"],
+                string_docstrings: false,
             },
         }
     }
@@ -131,6 +145,7 @@ fn javadoc(
         is_doc: is_javadoc,
         is_inner_doc: |_| false,
         line_doc_markers: &[],
+        string_docstrings: false,
     }
 }
 
@@ -146,6 +161,7 @@ fn triple_slash(
         is_doc: |comment| is_triple_slash(comment) || is_javadoc(comment),
         is_inner_doc: |_| false,
         line_doc_markers: &["///"],
+        string_docstrings: false,
     }
 }
 

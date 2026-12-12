@@ -7,7 +7,9 @@ pub use languages::Language;
 
 use std::collections::BTreeSet;
 
-use ast_grep_core::tree_sitter::LanguageExt;
+use ast_grep_core::Node;
+use ast_grep_core::tree_sitter::{LanguageExt, StrDoc};
+use ast_grep_language::SupportLang;
 
 /// Caps on a single docstring.
 pub struct Limits {
@@ -106,6 +108,26 @@ pub fn check(
             }),
         }
     }
+    if syntax.string_docstrings {
+        for node in root.dfs().filter(is_string_statement) {
+            let text = node.text();
+            let first_line = node.start_pos().line() + 1;
+            let last_line = first_line + text.lines().count() - 1;
+            if is_python_docstring_position(&node) {
+                docstrings.push(Docstring {
+                    first_line,
+                    last_line,
+                    words: count_string_words(&text),
+                    line_marker: None,
+                });
+            } else if changed.touches(first_line, last_line) {
+                violations.push(Violation {
+                    line: first_line,
+                    kind: ViolationKind::Comment,
+                });
+            }
+        }
+    }
     violations.extend(
         docstrings
             .iter()
@@ -114,6 +136,46 @@ pub fn check(
     );
     violations.sort_by_key(|violation| violation.line);
     violations
+}
+
+fn is_string_statement(node: &Node<StrDoc<SupportLang>>) -> bool {
+    node.kind() == "expression_statement"
+        && node.child(0).is_some_and(|child| child.kind() == "string")
+        && node.children().filter(|child| child.is_named()).count() == 1
+}
+
+fn is_python_docstring_position(node: &Node<StrDoc<SupportLang>>) -> bool {
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    let definition = parent
+        .parent()
+        .map(|definition| definition.kind().to_string());
+    let in_module = parent.kind() == "module";
+    let in_class = parent.kind() == "block" && definition.as_deref() == Some("class_definition");
+    let in_function =
+        parent.kind() == "block" && definition.as_deref() == Some("function_definition");
+    let previous = node
+        .prev_all()
+        .find(|sibling| sibling.is_named() && sibling.kind() != "comment");
+    let first_statement = previous.is_none();
+    let follows_assignment = previous.is_some_and(|statement| {
+        statement.kind() == "expression_statement"
+            && statement
+                .child(0)
+                .is_some_and(|child| child.kind() == "assignment")
+    });
+    (first_statement && (in_module || in_class || in_function))
+        || (follows_assignment && (in_module || in_class))
+}
+
+fn count_string_words(literal: &str) -> usize {
+    let unprefixed = literal.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let unquoted = ["\"\"\"", "'''", "\"", "'"]
+        .into_iter()
+        .find_map(|quote| unprefixed.strip_prefix(quote)?.strip_suffix(quote))
+        .unwrap_or(unprefixed);
+    unquoted.split_whitespace().count()
 }
 
 struct Docstring {
