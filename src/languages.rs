@@ -277,7 +277,10 @@ impl Language {
                 },
                 ..no_doc_syntax(SupportLang::Haskell)
             },
-            Language::Hcl => no_doc_syntax(SupportLang::Hcl),
+            Language::Hcl => Syntax {
+                is_doc_string: is_hcl_description,
+                ..no_doc_syntax(SupportLang::Hcl)
+            },
             Language::Html => no_doc_syntax(SupportLang::Html),
             Language::Json => no_doc_syntax(SupportLang::Json),
             Language::Lua => Syntax {
@@ -371,6 +374,16 @@ impl Language {
         };
         Grammar::Ast(syntax)
     }
+}
+
+fn is_hcl_description(node: &SyntaxNode) -> bool {
+    node.kind() == "expression"
+        && node.parent().is_some_and(|attribute| {
+            attribute.kind() == "attribute"
+                && attribute
+                    .child(0)
+                    .is_some_and(|name| name.text() == "description")
+        })
 }
 
 fn is_elixir_doc_attribute(node: &SyntaxNode) -> bool {

@@ -99,3 +99,13 @@ fn clojure_docstrings_are_capped_and_semicolon_comments_are_not_docs() {
         vec![too_many_lines_at(3, 4), comment_at(8)]
     );
 }
+
+#[test]
+fn terraform_descriptions_are_capped_and_comments_are_not_docs() {
+    let source = "variable \"a\" {\n  # no\n  description = <<EOT\nOne.\nTwo.\nThree.\nFour.\nEOT\n  type = string\n}\n\noutput \"b\" {\n  description = \"The b.\"\n  value       = 1\n}\n";
+
+    assert_eq!(
+        violations(source, Language::Hcl),
+        vec![comment_at(2), too_many_lines_at(3, 4)]
+    );
+}
