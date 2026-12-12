@@ -88,7 +88,7 @@ pub fn check(
         if continues_doc {
             let previous = docstrings.last_mut().expect("continued docstring exists");
             previous.last_line = last_line;
-            previous.words += count_doc_words(&text);
+            previous.words += count_words(&text);
             previous.content_lines += count_content_lines(&text);
             continue;
         }
@@ -105,7 +105,7 @@ pub fn check(
             });
             continue;
         }
-        let words = count_doc_words(&text);
+        let words = count_words(&text);
         let line_marker = syntax
             .line_doc_markers
             .iter()
@@ -136,7 +136,7 @@ pub fn check(
         docstrings.push(Docstring {
             first_line,
             last_line: first_line + text.lines().count() - 1,
-            words: count_string_words(&text),
+            words: count_words(&text),
             content_lines: count_content_lines(&text),
             line_marker: None,
         });
@@ -152,7 +152,7 @@ pub fn check(
             docstrings.push(Docstring {
                 first_line,
                 last_line,
-                words: count_string_words(&text),
+                words: count_words(&text),
                 content_lines: count_content_lines(&text),
                 line_marker: None,
             });
@@ -192,13 +192,13 @@ fn check_scanned(
             match docstrings.last_mut() {
                 Some(previous) if previous.last_line + 1 == comment.first_line => {
                     previous.last_line = comment.last_line;
-                    previous.words += count_doc_words(&comment.text);
+                    previous.words += count_words(&comment.text);
                     previous.content_lines += 1;
                 }
                 _ => docstrings.push(Docstring {
                     first_line: comment.first_line,
                     last_line: comment.last_line,
-                    words: count_doc_words(&comment.text),
+                    words: count_words(&comment.text),
                     content_lines: 1,
                     line_marker: rules.doc_line_marker,
                 }),
@@ -220,7 +220,7 @@ fn check_scanned(
             .map(|doc| Docstring {
                 first_line: doc.first_line,
                 last_line: doc.last_line,
-                words: count_string_words(&doc.text),
+                words: count_words(&doc.text),
                 content_lines: count_content_lines(&doc.text),
                 line_marker: None,
             }),
@@ -272,27 +272,40 @@ fn is_python_docstring_position(node: &Node<StrDoc<SupportLang>>) -> bool {
         || (follows_assignment && (in_module || in_class))
 }
 
-fn count_string_words(literal: &str) -> usize {
-    let unprefixed = literal.trim_start_matches(|c: char| c.is_ascii_alphabetic());
-    let unquoted = ["\"\"\"", "'''", "\"", "'"]
+fn count_words(docstring: &str) -> usize {
+    content_lines(docstring)
         .into_iter()
-        .find_map(|quote| unprefixed.strip_prefix(quote)?.strip_suffix(quote))
-        .unwrap_or(unprefixed);
-    unquoted.split_whitespace().count()
+        .flat_map(str::split_whitespace)
+        .filter(|token| token.chars().any(char::is_alphanumeric))
+        .count()
 }
 
 fn count_content_lines(docstring: &str) -> usize {
-    docstring
-        .lines()
+    content_lines(docstring).len()
+}
+
+fn content_lines(docstring: &str) -> Vec<&str> {
+    let lines: Vec<&str> = docstring.lines().collect();
+    let heredoc = lines.len() >= 2 && lines[0].trim_start().starts_with("<<");
+    let inside = if heredoc {
+        &lines[1..lines.len() - 1]
+    } else {
+        &lines[..]
+    };
+    inside
+        .iter()
+        .copied()
         .filter(|line| !is_enclosure(line.trim()))
-        .count()
+        .collect()
 }
 
 fn is_enclosure(line: &str) -> bool {
     let unprefixed = line.trim_start_matches(|c: char| c.is_ascii_alphabetic());
     let quote = ["\"\"\"", "'''", "\"", "'"].contains(&unprefixed);
     let block = ["/**", "/*!", "*/", "**/"].contains(&line);
-    quote || block
+    let yaml_block_scalar =
+        line.starts_with(['|', '>']) && line.chars().all(|c| "|>-+0123456789".contains(c));
+    quote || block || yaml_block_scalar
 }
 
 struct Docstring {
@@ -325,26 +338,6 @@ impl Docstring {
             })
             .collect()
     }
-}
-
-const DOC_MARKERS: [&str; 16] = [
-    "///", "//!", "//", "/**", "/*!", "*/", "*", "#'", "#", "-- |", "-- ^", "-- $", "-- *", "{-|",
-    "---", "--",
-];
-
-fn count_doc_words(comment: &str) -> usize {
-    comment
-        .lines()
-        .map(|line| {
-            let line = line.trim();
-            let line = DOC_MARKERS
-                .iter()
-                .find_map(|marker| line.strip_prefix(marker))
-                .unwrap_or(line);
-            line.trim_end().trim_end_matches("*/")
-        })
-        .map(|line| line.split_whitespace().count())
-        .sum()
 }
 
 fn starts_its_line(source: &str, offset: usize) -> bool {
