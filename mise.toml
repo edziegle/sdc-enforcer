@@ -1,2 +1,58 @@
+[settings]
+minimum_release_age = "7d"
+
 [tools]
-rust = "latest"
+rust = { version = "1.100.0", components = "clippy,rustfmt" }
+actionlint = "1.7.12"
+cocogitto = "7.0.0"
+shellcheck = "0.11.0"
+pinact = "5.0.2"
+syft = "1.57.2"
+zizmor = "1.33.1"
+
+[tasks.test]
+description = "Run every test"
+run = "cargo test --locked"
+
+[tasks.lint]
+description = "Check formatting and clippy's warnings"
+run = [
+  "cargo fmt --check",
+  "cargo clippy --locked --all-targets -- -D warnings",
+]
+
+[tasks.self-check]
+description = "Check every file in the repository with sdc-enforcer itself"
+run = "cargo run --locked -- --all"
+
+[tasks.check]
+description = "Lint, test and self-check, as CI does"
+depends = ["lint", "test", "self-check"]
+
+[tasks.lint-workflows]
+description = "Check the GitHub workflows with actionlint and zizmor"
+run = ["actionlint", "zizmor .github"]
+
+[tasks.check-pins]
+description = "Check that every action is pinned to a commit SHA its comment names"
+run = "pinact run --check --verify-comment"
+
+[tasks.commitlint]
+description = "Check the commit messages in a range against Conventional Commits"
+usage = '''
+arg "<from>" help="The commit before the range, like the push's before SHA"
+arg "[to]" default="HEAD" help="The last commit in the range"
+'''
+run = '''
+if git cat-file -e "$usage_from^{commit}" 2>/dev/null; then
+  cog check --ignore-merge-commits "$usage_from..$usage_to"
+else
+  cog check --ignore-merge-commits "$usage_to^..$usage_to"
+fi
+'''
+
+[tasks.sbom]
+description = "Write a CycloneDX SBOM of the crate's dependencies"
+env = { SYFT_CHECK_FOR_APP_UPDATE = "false" }
+usage = 'arg "<path>" help="Where to write the SBOM"'
+run = 'syft scan dir:. --exclude ./target --source-name sdc-enforcer -o "cyclonedx-json=$usage_path"'
