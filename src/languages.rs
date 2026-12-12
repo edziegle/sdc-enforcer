@@ -236,7 +236,12 @@ impl Language {
             Language::Json => no_doc_syntax(SupportLang::Json),
             Language::Lua => no_doc_syntax(SupportLang::Lua),
             Language::Nix => no_doc_syntax(SupportLang::Nix),
-            Language::Ruby => no_doc_syntax(SupportLang::Ruby),
+            Language::Ruby => Syntax {
+                body_kinds: &["method", "singleton_method", "block", "do_block", "lambda"],
+                is_doc: |comment| comment.starts_with('#'),
+                line_doc_markers: &["#"],
+                ..no_doc_syntax(SupportLang::Ruby)
+            },
             Language::Yaml => no_doc_syntax(SupportLang::Yaml),
             Language::C => triple_slash(SupportLang::C, &["comment"], &["compound_statement"]),
             Language::Cpp => triple_slash(SupportLang::Cpp, &["comment"], &["compound_statement"]),

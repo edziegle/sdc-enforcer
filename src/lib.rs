@@ -263,7 +263,7 @@ impl Docstring {
     }
 }
 
-const DOC_MARKERS: [&str; 7] = ["///", "//!", "//", "/**", "/*!", "*/", "*"];
+const DOC_MARKERS: [&str; 8] = ["///", "//!", "//", "/**", "/*!", "*/", "*", "#"];
 
 fn count_doc_words(comment: &str) -> usize {
     comment
