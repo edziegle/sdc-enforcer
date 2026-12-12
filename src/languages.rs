@@ -42,6 +42,7 @@ pub(crate) struct Syntax {
     pub is_doc: fn(&str) -> bool,
     pub is_inner_doc: fn(&str) -> bool,
     pub line_doc_markers: &'static [&'static str],
+    pub string_statement_kinds: &'static [&'static str],
     pub string_docstrings: bool,
 }
 
@@ -119,6 +120,7 @@ impl Language {
                 is_doc: |comment| comment.starts_with("//"),
                 is_inner_doc: |_| false,
                 line_doc_markers: &["//"],
+                string_statement_kinds: &[],
                 string_docstrings: false,
             },
             Language::Java => javadoc(
@@ -126,9 +128,7 @@ impl Language {
                 &["line_comment", "block_comment"],
                 &["block", "constructor_body"],
             ),
-            Language::JavaScript => {
-                javadoc(SupportLang::JavaScript, &["comment"], &["statement_block"])
-            }
+            Language::JavaScript => ecmascript(SupportLang::JavaScript),
             Language::Kotlin => javadoc(
                 SupportLang::Kotlin,
                 &["line_comment", "multiline_comment"],
@@ -140,10 +140,8 @@ impl Language {
                 &["comment", "block_comment"],
                 &["block"],
             ),
-            Language::Tsx => javadoc(SupportLang::Tsx, &["comment"], &["statement_block"]),
-            Language::TypeScript => {
-                javadoc(SupportLang::TypeScript, &["comment"], &["statement_block"])
-            }
+            Language::Tsx => ecmascript(SupportLang::Tsx),
+            Language::TypeScript => ecmascript(SupportLang::TypeScript),
             Language::Python => Syntax {
                 parser: SupportLang::Python,
                 comment_kinds: &["comment"],
@@ -151,6 +149,7 @@ impl Language {
                 is_doc: |_| false,
                 is_inner_doc: |_| false,
                 line_doc_markers: &[],
+                string_statement_kinds: &["string", "concatenated_string"],
                 string_docstrings: true,
             },
             Language::Rust => Syntax {
@@ -160,6 +159,7 @@ impl Language {
                 is_doc: is_rust_doc,
                 is_inner_doc: is_rust_inner_doc,
                 line_doc_markers: &["///", "//!"],
+                string_statement_kinds: &[],
                 string_docstrings: false,
             },
         }
@@ -174,7 +174,15 @@ fn no_doc_syntax(parser: SupportLang) -> Syntax {
         is_doc: |_| false,
         is_inner_doc: |_| false,
         line_doc_markers: &[],
+        string_statement_kinds: &[],
         string_docstrings: false,
+    }
+}
+
+fn ecmascript(parser: SupportLang) -> Syntax {
+    Syntax {
+        string_statement_kinds: &["string", "template_string"],
+        ..javadoc(parser, &["comment"], &["statement_block"])
     }
 }
 
@@ -190,6 +198,7 @@ fn javadoc(
         is_doc: is_javadoc,
         is_inner_doc: |_| false,
         line_doc_markers: &[],
+        string_statement_kinds: &[],
         string_docstrings: false,
     }
 }
@@ -206,6 +215,7 @@ fn triple_slash(
         is_doc: |comment| is_triple_slash(comment) || is_javadoc(comment),
         is_inner_doc: |_| false,
         line_doc_markers: &["///"],
+        string_statement_kinds: &[],
         string_docstrings: false,
     }
 }

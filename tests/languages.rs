@@ -110,3 +110,10 @@ fn languages_without_doc_syntax_flag_every_comment() {
         assert_eq!(comment_lines(source, language), vec![3], "{language:?}");
     }
 }
+
+#[test]
+fn javascript_string_statements_are_comments_except_directives() {
+    let source = "\"use strict\";\nfunction f() {\n  \"explains f\";\n}\n";
+
+    assert_eq!(comment_lines(source, Language::JavaScript), vec![3]);
+}

@@ -75,8 +75,7 @@ pub fn check(
             if !changed.touches(first_line, last_line) {
                 continue;
             }
-            let source_line = source.lines().nth(first_line - 1).unwrap_or_default();
-            if directives::is_directive(&text, first_line, source_line) {
+            if directives::is_directive(&text, first_line, source_line(source, first_line)) {
                 continue;
             }
             violations.push(Violation {
@@ -108,24 +107,27 @@ pub fn check(
             }),
         }
     }
-    if syntax.string_docstrings {
-        for node in root.dfs().filter(is_string_statement) {
-            let text = node.text();
-            let first_line = node.start_pos().line() + 1;
-            let last_line = first_line + text.lines().count() - 1;
-            if is_python_docstring_position(&node) {
-                docstrings.push(Docstring {
-                    first_line,
-                    last_line,
-                    words: count_string_words(&text),
-                    line_marker: None,
-                });
-            } else if changed.touches(first_line, last_line) {
-                violations.push(Violation {
-                    line: first_line,
-                    kind: ViolationKind::Comment,
-                });
-            }
+    let string_statements = root
+        .dfs()
+        .filter(|node| is_string_statement(node, syntax.string_statement_kinds));
+    for node in string_statements {
+        let text = node.text();
+        let first_line = node.start_pos().line() + 1;
+        let last_line = first_line + text.lines().count() - 1;
+        if syntax.string_docstrings && is_python_docstring_position(&node) {
+            docstrings.push(Docstring {
+                first_line,
+                last_line,
+                words: count_string_words(&text),
+                line_marker: None,
+            });
+        } else if changed.touches(first_line, last_line)
+            && !directives::is_directive(&text, first_line, source_line(source, first_line))
+        {
+            violations.push(Violation {
+                line: first_line,
+                kind: ViolationKind::Comment,
+            });
         }
     }
     violations.extend(
@@ -138,9 +140,15 @@ pub fn check(
     violations
 }
 
-fn is_string_statement(node: &Node<StrDoc<SupportLang>>) -> bool {
+fn source_line(source: &str, line: usize) -> &str {
+    source.lines().nth(line - 1).unwrap_or_default()
+}
+
+fn is_string_statement(node: &Node<StrDoc<SupportLang>>, string_kinds: &[&str]) -> bool {
     node.kind() == "expression_statement"
-        && node.child(0).is_some_and(|child| child.kind() == "string")
+        && node
+            .child(0)
+            .is_some_and(|child| string_kinds.contains(&child.kind().as_ref()))
         && node.children().filter(|child| child.is_named()).count() == 1
 }
 
