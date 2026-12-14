@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/edziegle/sdc-enforcer/compare/v0.1.0...v0.2.0) (2026-12-14)
+
+
+### Features
+
+* relax noqa matching, exclude blank docstring lines, and raise default caps ([edecb52](https://github.com/edziegle/sdc-enforcer/commit/edecb52873072d1e54bb57f6e06929626fe1b327))
+
 ## 0.1.0 (2026-12-14)
 
 
