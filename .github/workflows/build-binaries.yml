@@ -50,7 +50,7 @@ jobs:
           - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04, archive: tar.gz }
           - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm, archive: tar.gz }
           - { target: x86_64-apple-darwin, runner: macos-15-intel, archive: tar.gz }
-          - { target: aarch64-apple-darwin, runner: macos-15, archive: tar.gz }
+          - { target: aarch64-apple-darwin, runner: macos-15-intel, archive: tar.gz }
           - { target: x86_64-pc-windows-msvc, runner: windows-2025, archive: zip }
     defaults:
       run:
@@ -65,11 +65,15 @@ jobs:
           install_args: rust
           cache: false
       - name: Build the release binary
-        run: cargo build --release --locked
+        run: |
+          rustup target add "$TARGET"
+          cargo build --release --locked --target "$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
       - name: Pack the binary with the README and LICENSE
         run: |
           staging=$(mktemp -d)
-          cp "target/release/sdc-enforcer$EXE" README.md LICENSE "$staging/"
+          cp "target/$TARGET/release/sdc-enforcer$EXE" README.md LICENSE "$staging/"
           if [[ "$ARCHIVE" == zip ]]; then
             (cd "$staging" && 7z a -tzip "$GITHUB_WORKSPACE/sdc-enforcer-$TARGET.zip" .)
           else
