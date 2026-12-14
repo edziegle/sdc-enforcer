@@ -12,6 +12,7 @@ pub(crate) struct ScanRules {
     pub markers_need_word_start: bool,
     pub markers_only_at_line_start: bool,
     pub skips_fences: bool,
+    pub skips_code_spans: bool,
     pub doc_line_marker: Option<&'static str>,
     pub find_doc_strings: fn(&str) -> Vec<ScannedComment>,
 }
@@ -36,19 +37,25 @@ pub(crate) fn scan(rules: &ScanRules, source: &str) -> Vec<ScannedComment> {
     let mut comments = Vec::new();
     let mut block: Option<OpenBlock> = None;
     let mut quote: Option<String> = None;
-    let mut in_fence = false;
+    let mut fence: Option<Fence> = None;
     let line_count = source.split('\n').count();
     for (number, line) in (1..).zip(source.split('\n')) {
         let trimmed = line.trim_start();
-        if rules.skips_fences
-            && block.is_none()
-            && (trimmed.starts_with("```") || trimmed.starts_with("~~~"))
-        {
-            in_fence = !in_fence;
-            continue;
-        }
-        if in_fence {
-            continue;
+        if rules.skips_fences && block.is_none() {
+            match &fence {
+                Some(open) => {
+                    if open.is_closed_by(trimmed) {
+                        fence = None;
+                    }
+                    continue;
+                }
+                None => {
+                    if let Some(opened) = Fence::opened_by(trimmed) {
+                        fence = Some(opened);
+                        continue;
+                    }
+                }
+            }
         }
         if rules.markers_only_at_line_start {
             if rules
@@ -105,6 +112,10 @@ pub(crate) fn scan(rules: &ScanRules, source: &str) -> Vec<ScannedComment> {
                 } else {
                     index += char_len_at(line, index);
                 }
+                continue;
+            }
+            if rules.skips_code_spans && rest.starts_with('`') {
+                index += code_span_len(rest);
                 continue;
             }
             if let Some((opener, closer)) = rules
@@ -165,6 +176,44 @@ pub(crate) fn scan(rules: &ScanRules, source: &str) -> Vec<ScannedComment> {
         });
     }
     comments
+}
+
+struct Fence {
+    marker: char,
+    length: usize,
+}
+
+impl Fence {
+    fn opened_by(trimmed: &str) -> Option<Fence> {
+        let marker = trimmed.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+        let length = run_length(trimmed, marker);
+        let info = &trimmed[length..];
+        (length >= 3 && !(marker == '`' && info.contains('`'))).then_some(Fence { marker, length })
+    }
+
+    fn is_closed_by(&self, trimmed: &str) -> bool {
+        let length = run_length(trimmed, self.marker);
+        length >= self.length && trimmed[length..].trim().is_empty()
+    }
+}
+
+fn run_length(text: &str, marker: char) -> usize {
+    text.chars().take_while(|&c| c == marker).count() * marker.len_utf8()
+}
+
+/// The length of the code span starting at `rest`, or of its opening backticks if it never closes.
+fn code_span_len(rest: &str) -> usize {
+    let opening = run_length(rest, '`');
+    let mut index = opening;
+    while let Some(offset) = rest[index..].find('`') {
+        let start = index + offset;
+        let closing = run_length(&rest[start..], '`');
+        if closing == opening {
+            return start + closing;
+        }
+        index = start + closing;
+    }
+    opening
 }
 
 fn char_len_at(line: &str, index: usize) -> usize {

@@ -4,20 +4,21 @@ mod git;
 use std::env;
 use std::process::ExitCode;
 
-use sdc_enforcer::{Language, ViolationKind, check};
+use sdc_enforcer::{Language, ViolationKind, check_allowing, is_generated};
 
 use crate::config::Config;
 
 const SETUP_ERROR: u8 = 2;
 
 const USAGE: &str = "\
-Usage: sdc-enforcer [--staged | --all]
+Usage: sdc-enforcer [--staged | --all | --base <ref>]
 
 Options:
-      --staged   Check lines staged in the git index since HEAD
-      --all      Check every tracked and untracked file git does not ignore
-  -h, --help     Print help
-  -V, --version  Print version";
+      --staged      Check lines staged in the git index since HEAD
+      --all         Check every tracked and untracked file git does not ignore
+      --base <ref>  Check lines HEAD changed since it forked from <ref>, as in a pull request
+  -h, --help        Print help
+  -V, --version     Print version";
 
 enum Action {
     Check(Mode),
@@ -29,6 +30,7 @@ enum Mode {
     WorkTree,
     Staged,
     All,
+    Base(String),
 }
 
 fn main() -> ExitCode {
@@ -59,25 +61,26 @@ fn run() -> Result<bool, String> {
 
 fn parse_args(args: &[String]) -> Result<Action, String> {
     let mut mode: Option<Mode> = None;
-    for arg in args {
-        match arg.as_str() {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let chosen = match arg.as_str() {
             "-h" | "--help" => return Ok(Action::Help),
             "-V" | "--version" => return Ok(Action::Version),
-            "--staged" => {
-                if mode.replace(Mode::Staged).is_some() {
-                    return Err(format!(
-                        "choose at most one of --staged and --all\n\n{USAGE}"
-                    ));
-                }
-            }
-            "--all" => {
-                if mode.replace(Mode::All).is_some() {
-                    return Err(format!(
-                        "choose at most one of --staged and --all\n\n{USAGE}"
-                    ));
-                }
-            }
-            other => return Err(format!("unexpected argument '{other}'\n\n{USAGE}")),
+            "--staged" => Mode::Staged,
+            "--all" => Mode::All,
+            "--base" => match args.next() {
+                Some(base) if !base.starts_with('-') => Mode::Base(base.clone()),
+                _ => return Err(format!("--base needs a git ref\n\n{USAGE}")),
+            },
+            other => match other.strip_prefix("--base=") {
+                Some(base) if !base.is_empty() => Mode::Base(base.to_string()),
+                _ => return Err(format!("unexpected argument '{other}'\n\n{USAGE}")),
+            },
+        };
+        if mode.replace(chosen).is_some() {
+            return Err(format!(
+                "choose at most one of --staged, --all and --base\n\n{USAGE}"
+            ));
         }
     }
     Ok(Action::Check(mode.unwrap_or(Mode::WorkTree)))
@@ -87,18 +90,32 @@ fn parse_args(args: &[String]) -> Result<Action, String> {
 fn enforce(mode: Mode) -> Result<bool, String> {
     let root = git::repo_root()?;
     env::set_current_dir(&root).map_err(|error| format!("cannot enter {root}: {error}"))?;
-    let limits = Config::load()?.limits();
+    let config = Config::load()?;
+    let limits = config.limits();
+    let directives = config.directives()?;
+    let pathspecs = git::exclude_pathspecs(config.exclude());
     let targets = match mode {
-        Mode::WorkTree => git::work_tree_targets()?,
-        Mode::Staged => git::staged_targets()?,
-        Mode::All => git::all_targets()?,
+        Mode::WorkTree => git::work_tree_targets(&pathspecs)?,
+        Mode::Staged => git::staged_targets(&pathspecs)?,
+        Mode::All => git::all_targets(&pathspecs)?,
+        Mode::Base(base) => git::base_targets(&base, &pathspecs)?,
     };
     let mut found_violation = false;
     for target in targets {
+        if is_generated(&target.source) {
+            continue;
+        }
         let Some(language) = Language::detect(&target.path, &target.source) else {
             continue;
         };
-        for violation in check(&target.source, language, &limits, &target.changed) {
+        let violations = check_allowing(
+            &target.source,
+            language,
+            &limits,
+            &directives,
+            &target.changed,
+        );
+        for violation in violations {
             found_violation = true;
             println!(
                 "{}:{}: {}",

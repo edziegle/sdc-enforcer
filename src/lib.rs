@@ -4,6 +4,7 @@ mod directives;
 mod languages;
 mod scanner;
 
+pub use directives::{CustomDirectives, is_generated};
 pub use languages::Language;
 
 use languages::Grammar;
@@ -60,9 +61,31 @@ pub fn check(
     limits: &Limits,
     changed: &ChangedLines,
 ) -> Vec<Violation> {
+    check_allowing(
+        source,
+        language,
+        limits,
+        &CustomDirectives::default(),
+        changed,
+    )
+}
+
+/// Like [`check`], but also allows comments that match the repo's `custom` directives.
+pub fn check_allowing(
+    source: &str,
+    language: Language,
+    limits: &Limits,
+    custom: &CustomDirectives,
+    changed: &ChangedLines,
+) -> Vec<Violation> {
+    let is_directive = |text: &str, line: usize| {
+        directives::is_directive(text, line, source_line(source, line), language, custom)
+    };
     let syntax = match language.grammar() {
         Grammar::Ast(syntax) => syntax,
-        Grammar::Scan(rules) => return check_scanned(source, rules, limits, changed),
+        Grammar::Scan(rules) => {
+            return check_scanned(source, rules, limits, changed, is_directive);
+        }
     };
     let is_comment = |kind: &str| syntax.comment_kinds.contains(&kind);
     let tree = syntax.parser.ast_grep(source);
@@ -78,8 +101,8 @@ pub fn check(
             .ancestors()
             .any(|ancestor| syntax.body_kinds.contains(&ancestor.kind().as_ref()));
         let own_line = starts_its_line(source, node.range().start);
-        let documents_something = (syntax.is_inner_doc)(&text)
-            || node.next_all().any(|sibling| !is_comment(&sibling.kind()));
+        let documents_something =
+            (syntax.is_inner_doc)(&text) || documents_next_item(&node, last_line, is_comment);
         let continues_doc = !in_body
             && own_line
             && syntax
@@ -99,7 +122,7 @@ pub fn check(
             if !changed.touches(first_line, last_line) {
                 continue;
             }
-            if directives::is_directive(&text, first_line, source_line(source, first_line)) {
+            if is_directive(&text, first_line) {
                 continue;
             }
             violations.push(Violation {
@@ -159,9 +182,7 @@ pub fn check(
                 content_lines: count_content_lines(&text),
                 line_marker: None,
             });
-        } else if changed.touches(first_line, last_line)
-            && !directives::is_directive(&text, first_line, source_line(source, first_line))
-        {
+        } else if changed.touches(first_line, last_line) && !is_directive(&text, first_line) {
             violations.push(Violation {
                 line: first_line,
                 kind: ViolationKind::Comment,
@@ -183,6 +204,7 @@ fn check_scanned(
     rules: &scanner::ScanRules,
     limits: &Limits,
     changed: &ChangedLines,
+    is_directive: impl Fn(&str, usize) -> bool,
 ) -> Vec<Violation> {
     let mut violations = Vec::new();
     let mut docstrings: Vec<Docstring> = Vec::new();
@@ -209,7 +231,7 @@ fn check_scanned(
             continue;
         }
         if changed.touches(comment.first_line, comment.last_line)
-            && !directives::is_directive(&comment.text, comment.first_line, line)
+            && !is_directive(&comment.text, comment.first_line)
         {
             violations.push(Violation {
                 line: comment.first_line,
@@ -236,6 +258,27 @@ fn check_scanned(
     );
     violations.sort_by_key(|violation| violation.line);
     violations
+}
+
+/// Whether the comment ending at `last_line` sits directly above a named item, with only
+/// other comments and no blank line between them.
+fn documents_next_item(
+    comment: &Node<StrDoc<SupportLang>>,
+    last_line: usize,
+    is_comment: impl Fn(&str) -> bool,
+) -> bool {
+    let mut previous_end = last_line;
+    for sibling in comment.next_all() {
+        let start = sibling.start_pos().line() + 1;
+        if start > previous_end + 1 {
+            return false;
+        }
+        if !is_comment(&sibling.kind()) {
+            return sibling.is_named();
+        }
+        previous_end = start + sibling.text().trim_end().lines().count().saturating_sub(1);
+    }
+    false
 }
 
 fn source_line(source: &str, line: usize) -> &str {

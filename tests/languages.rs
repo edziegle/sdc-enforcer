@@ -145,6 +145,45 @@ fn scanned_formats_flag_comments_outside_strings() {
 }
 
 #[test]
+fn markdown_skips_code_spans_and_nested_fences() {
+    let source = "\
+Write `<!-- x -->` or ``a ` <!-- y -->`` inline.
+````md
+```html
+<!-- in a nested fence -->
+```
+<!-- still fenced -->
+````
+<!-- no -->
+";
+
+    assert_eq!(comment_lines(source, Language::Markdown), vec![8]);
+}
+
+#[test]
+fn helm_values_variants_are_detected() {
+    for name in [
+        "values.yaml",
+        "values-prod.yaml",
+        "chart/values.dev.yml",
+        "values_ci.yaml",
+    ] {
+        assert_eq!(
+            Language::detect(name, "a: 1\n"),
+            Some(Language::HelmValues),
+            "{name}"
+        );
+    }
+    for name in ["valuesfile.yaml", "my-values.yaml"] {
+        assert_eq!(
+            Language::detect(name, "a: 1\n"),
+            Some(Language::Yaml),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn windows_path_separators_detect_special_file_names() {
     assert_eq!(
         Language::detect(r"chart\values.yaml", ""),

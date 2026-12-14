@@ -84,10 +84,13 @@ Run `sdc-enforcer` from anywhere inside a git repository. It finds the repositor
 | `sdc-enforcer` | Lines changed in the work tree since `HEAD`, plus every untracked file git does not ignore. |
 | `sdc-enforcer --staged` | Lines staged in the index since `HEAD`, read from the index rather than the work tree. |
 | `sdc-enforcer --all` | Every tracked and untracked file git does not ignore. |
+| `sdc-enforcer --base <ref>` | Lines `HEAD` changed since it forked from `<ref>`, read from `HEAD`. Use it in pull request CI. |
 
 During a merge, `sdc-enforcer` checks only lines that differ from both `HEAD` and the incoming branch, so comments brought in from another branch do not fail the check.
 
 If any line of a docstring changes, `sdc-enforcer` checks the whole docstring against the line and word caps.
+
+A doc comment must sit directly above the item it documents. One followed by a blank line, or by a closing delimiter such as `}` or `end`, counts as a plain comment.
 
 ### Output and exit codes
 
@@ -112,13 +115,21 @@ Add `.sdc-enforcer.toml` to the repository root to change the docstring caps. An
 ```toml
 max-words = 50
 max-lines = 3
+exclude = ["vendor/", "*.pb.go", "/migrations"]
+directives = ['NOTE\(\w+\)']
 ```
+
+`exclude` takes gitignore-style patterns. A pattern without a slash matches at any depth, a leading `/` anchors it to the repository root, and a pattern that names a directory skips everything inside it.
+
+`directives` takes regular expressions for comments your own tools read. A comment passes when its text, without comment markers such as `//` or `#`, matches a pattern in full.
+
+`sdc-enforcer` skips any file with the standard `Code generated ... DO NOT EDIT.` header in its first 10 lines.
 
 `max-lines` counts content lines only; lines holding only delimiters such as `"""`, `/**`, `*/`, heredoc markers, or YAML block-scalar indicators do not count. `max-words` counts whitespace-separated tokens that contain at least one letter or digit, so comment prefixes such as `///` or `#` do not count.
 
 ### Allowed tool directives
 
-Single-line comments that compilers, linters, type checkers, formatters, or coverage tools read pass the ban. These include shebangs on line 1, encoding cookies on lines 1–2, `SPDX-License-Identifier` headers, version tags on SHA-pinned GitHub Actions (`uses: owner/repo@<sha> # v1.2.3`), and standard directives such as `noqa`, `type: ignore`, `pyright: ignore`, `eslint-disable`, `@ts-expect-error`, `prettier-ignore`, `shellcheck`, `rubocop`, `nolint`, `NOLINT`, `clang-format`, and `go:` pragmas.
+Single-line comments that compilers, linters, type checkers, formatters, or coverage tools read pass the ban. These include shebangs on line 1, encoding cookies on lines 1–2, `SPDX-License-Identifier` headers, version tags on SHA-pinned GitHub Actions (`uses: owner/repo@<sha> # v1.2.3`), and standard directives such as `noqa`, `type: ignore`, `pyright: ignore`, `mypy:`, `nosec`, `eslint-disable`, `oxlint-disable`, `biome-ignore`, `@ts-expect-error`, `prettier-ignore`, `c8 ignore`, `v8 ignore`, `#__PURE__`, `@vite-ignore`, `shellcheck`, `rubocop`, `nolint`, `NOLINT`, and `clang-format`. In Go files only, `//go:` directives the toolchain knows, `// +build`, `//export`, and `//line` also pass.
 
 ### Pre-commit hook and CI
 
@@ -129,4 +140,4 @@ Run `sdc-enforcer --staged` in `.git/hooks/pre-commit` to block new comments bef
 exec sdc-enforcer --staged
 ```
 
-Run `sdc-enforcer --all` in CI to check every file in the repository.
+In pull request CI, run `sdc-enforcer --base origin/main` (or your target branch) to check only the lines the pull request changes. The check needs the merge base, so fetch full history, for example with `fetch-depth: 0` in `actions/checkout`. Run `sdc-enforcer --all` to check every file in the repository.

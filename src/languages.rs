@@ -65,6 +65,7 @@ const HASH: ScanRules = ScanRules {
     markers_need_word_start: true,
     markers_only_at_line_start: false,
     skips_fences: false,
+    skips_code_spans: false,
     doc_line_marker: None,
     find_doc_strings: |_| Vec::new(),
 };
@@ -76,6 +77,7 @@ const SLASH: ScanRules = ScanRules {
     markers_need_word_start: false,
     markers_only_at_line_start: false,
     skips_fences: false,
+    skips_code_spans: false,
     doc_line_marker: None,
     find_doc_strings: |_| Vec::new(),
 };
@@ -102,6 +104,7 @@ const INI: ScanRules = ScanRules {
     markers_need_word_start: false,
     markers_only_at_line_start: true,
     skips_fences: false,
+    skips_code_spans: false,
     doc_line_marker: None,
     find_doc_strings: |_| Vec::new(),
 };
@@ -118,6 +121,7 @@ const MARKDOWN: ScanRules = ScanRules {
     blocks: &[("<!--", "-->")],
     quotes: &[],
     skips_fences: true,
+    skips_code_spans: true,
     ..BLANK_RULES
 };
 
@@ -140,6 +144,7 @@ const BLANK_RULES: ScanRules = ScanRules {
     markers_need_word_start: false,
     markers_only_at_line_start: false,
     skips_fences: false,
+    skips_code_spans: false,
     doc_line_marker: None,
     find_doc_strings: |_| Vec::new(),
 };
@@ -189,7 +194,7 @@ impl Language {
             "gemfile" | "rakefile" | "brewfile" | "podfile" | "vagrantfile" => Some(Language::Ruby),
             ".bashrc" | ".bash_profile" | ".zshrc" | ".zprofile" | ".zshenv" | ".zlogin"
             | ".profile" | ".envrc" => Some(Language::Bash),
-            "values.yaml" | "values.yml" => Some(Language::HelmValues),
+            _ if is_helm_values_file(name) => Some(Language::HelmValues),
             "action.yaml" | "action.yml" => Some(Language::GitHubAction),
             "makefile" | "gnumakefile" | "dockerfile" | "containerfile" | "justfile"
             | "cmakelists.txt" => Some(Language::HashComments),
@@ -412,6 +417,17 @@ impl Language {
         };
         Grammar::Ast(syntax)
     }
+}
+
+fn is_helm_values_file(name: &str) -> bool {
+    let Some(stem) = name
+        .strip_suffix(".yaml")
+        .or_else(|| name.strip_suffix(".yml"))
+    else {
+        return false;
+    };
+    stem.strip_prefix("values")
+        .is_some_and(|variant| variant.is_empty() || variant.starts_with(['-', '.', '_']))
 }
 
 fn is_mapping_value_for(node: &SyntaxNode, key: &str) -> bool {

@@ -1,4 +1,7 @@
-use sdc_enforcer::{ChangedLines, Language, Limits, Violation, ViolationKind, check};
+use sdc_enforcer::{
+    ChangedLines, CustomDirectives, Language, Limits, Violation, ViolationKind, check,
+    check_allowing,
+};
 
 const DEFAULT_LIMITS: Limits = Limits {
     max_words: 50,
@@ -178,4 +181,150 @@ fn block_doc_enclosure_lines_do_not_count_toward_the_line_cap() {
     let violations = check(source, Language::Rust, &DEFAULT_LIMITS, &ChangedLines::All);
 
     assert_eq!(violations, vec![]);
+}
+
+#[test]
+fn doc_comment_separated_by_a_blank_line_is_a_comment() {
+    let source = "/// Detached.\n\nfn main() {}\n";
+
+    let violations = check(source, Language::Rust, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(
+        violations,
+        vec![Violation {
+            line: 1,
+            kind: ViolationKind::Comment
+        }]
+    );
+}
+
+#[test]
+fn doc_block_before_a_closing_brace_is_a_comment() {
+    let source = "class A {\n  void f() {}\n  /** Dangling. */\n}\n";
+
+    let violations = check(source, Language::Java, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(
+        violations,
+        vec![Violation {
+            line: 3,
+            kind: ViolationKind::Comment
+        }]
+    );
+}
+
+#[test]
+fn go_comment_separated_from_its_declaration_is_a_comment() {
+    let source = "package main\n\n// Stray note.\n\nfunc main() {}\n";
+
+    let violations = check(source, Language::Go, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(
+        violations,
+        vec![Violation {
+            line: 3,
+            kind: ViolationKind::Comment
+        }]
+    );
+}
+
+#[test]
+fn ruby_comment_before_end_is_a_comment() {
+    let source = "class A\n  def f; end\n  # Dangling.\nend\n";
+
+    let violations = check(source, Language::Ruby, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(
+        violations,
+        vec![Violation {
+            line: 3,
+            kind: ViolationKind::Comment
+        }]
+    );
+}
+
+#[test]
+fn doc_comment_followed_by_attribute_documents_the_item() {
+    let source = "/// A point.\n#[derive(Debug)]\nstruct Point;\n";
+
+    let violations = check(source, Language::Rust, &DEFAULT_LIMITS, &ChangedLines::All);
+
+    assert_eq!(violations, vec![]);
+}
+
+#[test]
+fn go_directives_are_allowed_only_in_go() {
+    let go = "//go:build linux\n\npackage main\n\n//go:generate stringer -type=Pill\n//go:note not a directive\n// go:embed spaced.txt\n";
+    let rust = "//go:build linux\n// +build linux\nfn main() {}\n";
+
+    let go_lines: Vec<usize> = check(go, Language::Go, &DEFAULT_LIMITS, &ChangedLines::All)
+        .into_iter()
+        .map(|violation| violation.line)
+        .collect();
+    let rust_lines: Vec<usize> = check(rust, Language::Rust, &DEFAULT_LIMITS, &ChangedLines::All)
+        .into_iter()
+        .map(|violation| violation.line)
+        .collect();
+
+    assert_eq!(go_lines, vec![6, 7]);
+    assert_eq!(rust_lines, vec![1, 2]);
+}
+
+#[test]
+fn modern_tool_directives_are_allowed() {
+    let source = "\
+// biome-ignore lint/suspicious/noExplicitAny: third-party type
+let a: any = f();
+// oxlint-disable-next-line no-console
+console.log(a);
+/* v8 ignore next */
+const b = /*#__PURE__*/ g();
+const c = /* @__PURE__ */ g();
+import(/* @vite-ignore */ path);
+";
+
+    let violations = check(
+        source,
+        Language::TypeScript,
+        &DEFAULT_LIMITS,
+        &ChangedLines::All,
+    );
+
+    assert_eq!(violations, vec![]);
+}
+
+#[test]
+fn python_checker_directives_are_allowed() {
+    let source = "# mypy: disable-error-code=\"union-attr\"\nimport subprocess  # nosec B404\nx = 1  # nosec\n";
+
+    let violations = check(
+        source,
+        Language::Python,
+        &DEFAULT_LIMITS,
+        &ChangedLines::All,
+    );
+
+    assert_eq!(violations, vec![]);
+}
+
+#[test]
+fn custom_directives_allow_matching_comments() {
+    let custom = CustomDirectives::new(&["NOTE\\(\\w+\\)".to_string()]).expect("pattern compiles");
+    let source = "fn main() {\n    // NOTE(ci)\n    // NOTE(ci) and more\n}\n";
+
+    let violations = check_allowing(
+        source,
+        Language::Rust,
+        &DEFAULT_LIMITS,
+        &custom,
+        &ChangedLines::All,
+    );
+
+    assert_eq!(
+        violations,
+        vec![Violation {
+            line: 3,
+            kind: ViolationKind::Comment
+        }]
+    );
 }

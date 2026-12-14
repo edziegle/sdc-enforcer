@@ -5,7 +5,7 @@ use std::io;
 
 use serde::Deserialize;
 
-use sdc_enforcer::Limits;
+use sdc_enforcer::{CustomDirectives, Limits};
 
 const CONFIG_FILE: &str = ".sdc-enforcer.toml";
 
@@ -15,6 +15,8 @@ const CONFIG_FILE: &str = ".sdc-enforcer.toml";
 pub struct Config {
     max_words: usize,
     max_lines: usize,
+    exclude: Vec<String>,
+    directives: Vec<String>,
 }
 
 impl Default for Config {
@@ -22,6 +24,8 @@ impl Default for Config {
         Config {
             max_words: 50,
             max_lines: 3,
+            exclude: Vec::new(),
+            directives: Vec::new(),
         }
     }
 }
@@ -42,5 +46,16 @@ impl Config {
             max_words: self.max_words,
             max_lines: self.max_lines,
         }
+    }
+
+    /// Gitignore-style patterns for paths the enforcer skips.
+    pub fn exclude(&self) -> &[String] {
+        &self.exclude
+    }
+
+    /// The repo's own allowed comments, compiled.
+    pub fn directives(&self) -> Result<CustomDirectives, String> {
+        CustomDirectives::new(&self.directives)
+            .map_err(|error| format!("{CONFIG_FILE}: invalid directive pattern: {error}"))
     }
 }
