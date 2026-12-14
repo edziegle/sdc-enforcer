@@ -98,8 +98,8 @@ A doc comment must sit directly above the item it documents. One followed by a b
 
 ```text
 src/main.rs:14: comment
-src/lib.rs:20: docstring has 4 lines, max 3
-src/lib.rs:20: docstring has 54 words, max 50
+src/lib.rs:20: docstring has 9 lines, max 8
+src/lib.rs:20: docstring has 82 words, max 75
 ```
 
 | Exit code | Meaning |
@@ -113,8 +113,8 @@ src/lib.rs:20: docstring has 54 words, max 50
 Add `.sdc-enforcer.toml` to the repository root to configure docstring caps, excluded paths, or extra tool directives. Any key you omit uses its default, and unknown keys fail the run with exit code `2`.
 
 ```toml
-max-words = 50
-max-lines = 3
+max-words = 75
+max-lines = 8
 exclude = ["vendor/", "*.pb.go", "/migrations"]
 directives = ['NOTE\(\w+\)']
 ```
@@ -125,7 +125,7 @@ directives = ['NOTE\(\w+\)']
 
 `sdc-enforcer` skips any file with the standard `Code generated ... DO NOT EDIT.` header in its first 10 lines.
 
-`max-lines` counts content lines only; lines holding only delimiters such as `"""`, `/**`, `*/`, heredoc markers, or YAML block-scalar indicators do not count. `max-words` counts whitespace-separated tokens that contain at least one letter or digit, so comment prefixes such as `///` or `#` do not count.
+`max-lines` counts non-blank content lines only; blank lines (including comment-marker-only lines such as `///`, `*`, or `#`) and lines holding only delimiters such as `"""`, `/**`, `*/`, heredoc markers, or YAML block-scalar indicators do not count. `max-words` counts whitespace-separated tokens that contain at least one letter or digit, so comment prefixes such as `///` or `#` do not count.
 
 ### Allowed tool directives
 

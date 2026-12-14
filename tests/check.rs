@@ -184,6 +184,26 @@ fn block_doc_enclosure_lines_do_not_count_toward_the_line_cap() {
 }
 
 #[test]
+fn blank_doc_lines_do_not_count_toward_the_line_cap() {
+    let rust = "/// One.\n///\n/// Two.\n/// Three.\nfn main() {}\n";
+    let java = "/**\n * One.\n *\n * Two.\n * Three.\n */\nclass A {}\n";
+    let go = "package main\n\n// One.\n//\n// Two.\n// Three.\nfunc main() {}\n";
+
+    assert_eq!(
+        check(rust, Language::Rust, &DEFAULT_LIMITS, &ChangedLines::All),
+        vec![]
+    );
+    assert_eq!(
+        check(java, Language::Java, &DEFAULT_LIMITS, &ChangedLines::All),
+        vec![]
+    );
+    assert_eq!(
+        check(go, Language::Go, &DEFAULT_LIMITS, &ChangedLines::All),
+        vec![]
+    );
+}
+
+#[test]
 fn doc_comment_separated_by_a_blank_line_is_a_comment() {
     let source = "/// Detached.\n\nfn main() {}\n";
 

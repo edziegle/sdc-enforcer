@@ -214,17 +214,18 @@ fn check_scanned(
             .doc_line_marker
             .is_some_and(|marker| line.trim_start().starts_with(marker));
         if is_doc_line {
+            let lines = count_content_lines(&comment.text);
             match docstrings.last_mut() {
                 Some(previous) if previous.last_line + 1 == comment.first_line => {
                     previous.last_line = comment.last_line;
                     previous.words += count_words(&comment.text);
-                    previous.content_lines += 1;
+                    previous.content_lines += lines;
                 }
                 _ => docstrings.push(Docstring {
                     first_line: comment.first_line,
                     last_line: comment.last_line,
                     words: count_words(&comment.text),
-                    content_lines: 1,
+                    content_lines: lines,
                     line_marker: rules.doc_line_marker,
                 }),
             }
@@ -341,17 +342,24 @@ fn content_lines(docstring: &str) -> Vec<&str> {
     inside
         .iter()
         .copied()
-        .filter(|line| !is_enclosure(line.trim()))
+        .filter(|line| !is_non_content_line(line.trim()))
         .collect()
 }
 
-fn is_enclosure(line: &str) -> bool {
+fn is_non_content_line(line: &str) -> bool {
+    if line.is_empty() {
+        return true;
+    }
     let unprefixed = line.trim_start_matches(|c: char| c.is_ascii_alphabetic());
     let quote = ["\"\"\"", "'''", "\"", "'"].contains(&unprefixed);
-    let block = ["/**", "/*!", "*/", "**/"].contains(&line);
+    let block = ["/**", "/*!", "*/", "**/", "*"].contains(&line);
+    let line_marker = [
+        "//", "///", "//!", "#", "#'", "# --", "--", "---", "-- |", "-- ^",
+    ]
+    .contains(&line);
     let yaml_block_scalar =
         line.starts_with(['|', '>']) && line.chars().all(|c| "|>-+0123456789".contains(c));
-    quote || block || yaml_block_scalar
+    quote || block || line_marker || yaml_block_scalar
 }
 
 struct Docstring {

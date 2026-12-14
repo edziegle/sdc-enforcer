@@ -61,6 +61,29 @@ fn comment_added_to_tracked_file_fails() {
 }
 
 #[test]
+fn default_caps_are_8_lines_and_75_words() {
+    let repo = repo_with_committed("lib.rs", "");
+    let nine_lines = (1..=9)
+        .map(|n| format!("/// Line {n}."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let seventy_six_words = ["word"; 76].join(" ");
+    fs::write(
+        repo.path().join("lib.rs"),
+        format!("{nine_lines}\nfn a() {{}}\n\n/// {seventy_six_words}\nfn b() {{}}\n"),
+    )
+    .expect("write file");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "lib.rs:1: docstring has 9 lines, max 8\nlib.rs:12: docstring has 76 words, max 75\n"
+    );
+}
+
+#[test]
 fn caps_come_from_repo_config() {
     let repo = repo_with_committed(".sdc-enforcer.toml", "max-lines = 1\nmax-words = 50\n");
     fs::write(

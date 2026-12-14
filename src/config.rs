@@ -22,8 +22,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            max_words: 50,
-            max_lines: 3,
+            max_words: 75,
+            max_lines: 8,
             exclude: Vec::new(),
             directives: Vec::new(),
         }

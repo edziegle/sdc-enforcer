@@ -7,7 +7,7 @@ use regex::Regex;
 use crate::Language;
 
 const DIRECTIVE_PATTERNS: [&str; 34] = [
-    r"(?:(?:ruff|flake8):\s*)?noqa(?::\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?",
+    r"(?:(?i:ruff|flake8):\s*)?(?i:noqa)(?::\s*[A-Z]+[0-9]+(?:(?:\s*,\s*|\s+)[A-Z]+[0-9]+)*)?",
     r"ruff:\s*(?:disable|enable)\[[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*\]",
     r"ruff:\s*isort:\s*skip(?:_file)?",
     r"ty:\s*ignore(?:\[[\w\-]+(?:\s*,\s*[\w\-]+)*\])?",
