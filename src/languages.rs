@@ -164,7 +164,11 @@ pub(crate) struct Syntax {
 impl Language {
     /// The language of the file at `path`, judged by its name, extension, or shebang line.
     pub fn detect(path: &str, source: &str) -> Option<Language> {
-        let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+        let name = path
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(path)
+            .to_lowercase();
         Language::from_file_name(&name)
             .or_else(|| Language::from_extension(name.rsplit_once('.')?.1))
             .or_else(|| Language::from_shebang(source))

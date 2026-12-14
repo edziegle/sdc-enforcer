@@ -77,4 +77,56 @@ gh attestation verify sdc-enforcer-aarch64-apple-darwin.tar.gz -R edziegle/sdc-e
 
 ## Usage
 
-TODO
+Run `sdc-enforcer` from anywhere inside a git repository. It finds the repository root, reads changed files from git, and checks any file whose language it recognizes.
+
+| Command | Files and lines checked |
+| --- | --- |
+| `sdc-enforcer` | Lines changed in the work tree since `HEAD`, plus every untracked file git does not ignore. |
+| `sdc-enforcer --staged` | Lines staged in the index since `HEAD`, read from the index rather than the work tree. |
+| `sdc-enforcer --all` | Every tracked and untracked file git does not ignore. |
+
+During a merge, `sdc-enforcer` checks only lines that differ from both `HEAD` and the incoming branch, so comments brought in from another branch do not fail the check.
+
+If any line of a docstring changes, `sdc-enforcer` checks the whole docstring against the line and word caps.
+
+### Output and exit codes
+
+`sdc-enforcer` prints one line to stdout for each violation:
+
+```text
+src/main.rs:14: comment
+src/lib.rs:20: docstring has 4 lines, max 3
+src/lib.rs:20: docstring has 54 words, max 50
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | No violations found. |
+| `1` | One or more violations found. |
+| `2` | Setup or runtime error, such as running outside a git repository or an invalid config file. The error prints to stderr. |
+
+### Configuration
+
+Add `.sdc-enforcer.toml` to the repository root to change the docstring caps. Any key you omit uses its default, and unknown keys fail the run with exit code `2`.
+
+```toml
+max-words = 50
+max-lines = 3
+```
+
+`max-lines` counts content lines only; lines holding only delimiters such as `"""`, `/**`, `*/`, heredoc markers, or YAML block-scalar indicators do not count. `max-words` counts whitespace-separated tokens that contain at least one letter or digit, so comment prefixes such as `///` or `#` do not count.
+
+### Allowed tool directives
+
+Single-line comments that compilers, linters, type checkers, formatters, or coverage tools read pass the ban. These include shebangs on line 1, encoding cookies on lines 1–2, `SPDX-License-Identifier` headers, version tags on SHA-pinned GitHub Actions (`uses: owner/repo@<sha> # v1.2.3`), and standard directives such as `noqa`, `type: ignore`, `pyright: ignore`, `eslint-disable`, `@ts-expect-error`, `prettier-ignore`, `shellcheck`, `rubocop`, `nolint`, `NOLINT`, `clang-format`, and `go:` pragmas.
+
+### Pre-commit hook and CI
+
+Run `sdc-enforcer --staged` in `.git/hooks/pre-commit` to block new comments before they enter history:
+
+```sh
+#!/bin/sh
+exec sdc-enforcer --staged
+```
+
+Run `sdc-enforcer --all` in CI to check every file in the repository.

@@ -349,3 +349,95 @@ fn actions_and_cloudformation_templates_are_detected() {
          stack.yaml:2: docstring has 3 words, max 2\n"
     );
 }
+
+#[test]
+fn help_and_version_work_outside_a_git_repo() {
+    let not_a_repo = TempDir::new().expect("temp dir");
+
+    let help = enforce(not_a_repo.path(), &["--help"]);
+    assert_eq!(help.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&help.stdout).contains("Usage: sdc-enforcer"));
+
+    let version = enforce(not_a_repo.path(), &["--version"]);
+    assert_eq!(version.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&version.stdout),
+        format!("sdc-enforcer {}\n", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn unknown_and_conflicting_flags_exit_with_setup_error() {
+    let repo = repo_with_committed("lib.rs", "fn main() {}\n");
+
+    let unknown = enforce(repo.path(), &["--stage"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("unexpected argument '--stage'"));
+
+    let conflict = enforce(repo.path(), &["--all", "--staged"]);
+    assert_eq!(conflict.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("choose at most one"));
+}
+
+#[test]
+fn unreadable_config_file_fails_closed() {
+    let repo = repo_with_committed("lib.rs", "fn main() {}\n");
+    fs::write(repo.path().join(".sdc-enforcer.toml"), [0xff, 0xfe]).expect("write invalid utf8");
+
+    let output = enforce(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains(".sdc-enforcer.toml"));
+}
+
+#[test]
+fn path_with_spaces_is_checked_in_work_tree_and_staged() {
+    let repo = repo_with_committed("my file.rs", "fn main() {\n}\n");
+    fs::write(
+        repo.path().join("my file.rs"),
+        "fn main() {\n    // hello\n}\n",
+    )
+    .expect("edit file");
+
+    let work_tree = enforce(repo.path(), &[]);
+    assert_eq!(work_tree.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&work_tree.stdout),
+        "my file.rs:2: comment\n"
+    );
+
+    git(repo.path(), &["add", "my file.rs"]);
+    let staged = enforce(repo.path(), &["--staged"]);
+    assert_eq!(staged.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&staged.stdout),
+        "my file.rs:2: comment\n"
+    );
+}
+
+#[test]
+fn staged_submodule_gitlink_does_not_fail_staged_check() {
+    let repo = repo_with_committed("lib.rs", "fn main() {}\n");
+    let head = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(repo.path())
+        .envs(HERMETIC_GIT)
+        .output()
+        .expect("git rev-parse");
+    assert!(head.status.success());
+    let sha = String::from_utf8_lossy(&head.stdout).trim().to_string();
+    git(
+        repo.path(),
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{sha},sub"),
+        ],
+    );
+
+    let output = enforce(repo.path(), &["--staged"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+}

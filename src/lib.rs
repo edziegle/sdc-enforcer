@@ -28,6 +28,9 @@ pub enum ChangedLines {
 
 impl ChangedLines {
     fn touches(&self, first_line: usize, last_line: usize) -> bool {
+        if first_line > last_line {
+            return false;
+        }
         match self {
             ChangedLines::All => true,
             ChangedLines::Only(lines) => lines.range(first_line..=last_line).next().is_some(),
@@ -70,7 +73,7 @@ pub fn check(
     for node in comments {
         let text = node.text().trim_end().to_string();
         let first_line = node.start_pos().line() + 1;
-        let last_line = first_line + text.lines().count() - 1;
+        let last_line = first_line + text.lines().count().saturating_sub(1);
         let in_body = node
             .ancestors()
             .any(|ancestor| syntax.body_kinds.contains(&ancestor.kind().as_ref()));
@@ -135,7 +138,7 @@ pub fn check(
         let first_line = node.start_pos().line() + 1;
         docstrings.push(Docstring {
             first_line,
-            last_line: first_line + text.lines().count() - 1,
+            last_line: first_line + text.lines().count().saturating_sub(1),
             words: count_words(&text),
             content_lines: count_content_lines(&text),
             line_marker: None,
@@ -147,7 +150,7 @@ pub fn check(
     for node in string_statements {
         let text = node.text();
         let first_line = node.start_pos().line() + 1;
-        let last_line = first_line + text.lines().count() - 1;
+        let last_line = first_line + text.lines().count().saturating_sub(1);
         if syntax.string_docstrings && is_python_docstring_position(&node) {
             docstrings.push(Docstring {
                 first_line,

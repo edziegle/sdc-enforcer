@@ -143,3 +143,12 @@ fn scanned_formats_flag_comments_outside_strings() {
         assert_eq!(comment_lines(source, language), vec![3], "{language:?}");
     }
 }
+
+#[test]
+fn windows_path_separators_detect_special_file_names() {
+    assert_eq!(
+        Language::detect(r"chart\values.yaml", ""),
+        Some(Language::HelmValues)
+    );
+    assert_eq!(Language::detect(r"dir\Gemfile", ""), Some(Language::Ruby));
+}

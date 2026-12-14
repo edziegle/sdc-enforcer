@@ -1,6 +1,7 @@
 //! Reads the per-repo `.sdc-enforcer.toml`.
 
 use std::fs;
+use std::io;
 
 use serde::Deserialize;
 
@@ -30,7 +31,8 @@ impl Config {
     pub fn load() -> Result<Config, String> {
         match fs::read_to_string(CONFIG_FILE) {
             Ok(text) => toml::from_str(&text).map_err(|error| format!("{CONFIG_FILE}: {error}")),
-            Err(_) => Ok(Config::default()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(error) => Err(format!("{CONFIG_FILE}: {error}")),
         }
     }
 

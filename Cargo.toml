@@ -2,6 +2,13 @@
 name = "sdc-enforcer"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+description = "Enforce self-documenting code by banning comments and capping docstring length"
+license = "MIT"
+repository = "https://github.com/edziegle/sdc-enforcer"
+readme = "README.md"
+keywords = ["linter", "comments", "docstrings", "git", "cli"]
+categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
 ast-grep-core = "0.51.3"

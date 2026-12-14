@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use sdc_enforcer::ChangedLines;
 
@@ -110,7 +110,7 @@ fn changed_lines(extra_args: &[&str]) -> Result<BTreeMap<String, BTreeSet<usize>
 
 fn diff_bases() -> Result<Vec<String>, String> {
     if run(&["rev-parse", "--verify", "--quiet", "HEAD"]).is_err() {
-        let empty_tree = run(&["hash-object", "-t", "tree", "/dev/null"])?;
+        let empty_tree = run(&["hash-object", "-t", "tree", "--stdin"])?;
         return Ok(vec![empty_tree.trim().to_string()]);
     }
     let merge_head_path = run(&["rev-parse", "--git-path", "MERGE_HEAD"])?;
@@ -124,6 +124,7 @@ fn run(args: &[&str]) -> Result<String, String> {
     let output = Command::new("git")
         .args(["-c", "core.quotePath=false"])
         .args(args)
+        .stdin(Stdio::null())
         .output()
         .map_err(|error| format!("cannot run git: {error}"))?;
     if !output.status.success() {
@@ -137,12 +138,20 @@ fn parse_unified_zero_diff(diff: &str) -> BTreeMap<String, BTreeSet<usize>> {
     let mut changed: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     let mut current_file: Option<String> = None;
     let mut in_file_header = false;
+    let mut is_gitlink = false;
     for line in diff.lines() {
         if line.starts_with("diff --git ") {
             in_file_header = true;
+            is_gitlink = false;
             current_file = None;
+        } else if in_file_header
+            && (matches!(line, "new file mode 160000" | "new mode 160000")
+                || (line.starts_with("index ") && line.ends_with(" 160000")))
+        {
+            is_gitlink = true;
         } else if let (true, Some(path)) = (in_file_header, line.strip_prefix("+++ ")) {
-            current_file = (path != "/dev/null").then(|| path.to_string());
+            let path = path.strip_suffix('\t').unwrap_or(path);
+            current_file = (!is_gitlink && path != "/dev/null").then(|| path.to_string());
         } else if let (Some(hunk), Some(file)) = (line.strip_prefix("@@ "), &current_file) {
             in_file_header = false;
             changed
