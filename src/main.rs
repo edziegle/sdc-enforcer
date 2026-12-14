@@ -73,7 +73,9 @@ fn parse_args(args: &[String]) -> Result<Action, String> {
                 _ => return Err(format!("--base needs a git ref\n\n{USAGE}")),
             },
             other => match other.strip_prefix("--base=") {
-                Some(base) if !base.is_empty() => Mode::Base(base.to_string()),
+                Some(base) if !base.is_empty() && !base.starts_with('-') => {
+                    Mode::Base(base.to_string())
+                }
                 _ => return Err(format!("unexpected argument '{other}'\n\n{USAGE}")),
             },
         };

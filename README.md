@@ -110,7 +110,7 @@ src/lib.rs:20: docstring has 54 words, max 50
 
 ### Configuration
 
-Add `.sdc-enforcer.toml` to the repository root to change the docstring caps. Any key you omit uses its default, and unknown keys fail the run with exit code `2`.
+Add `.sdc-enforcer.toml` to the repository root to configure docstring caps, excluded paths, or extra tool directives. Any key you omit uses its default, and unknown keys fail the run with exit code `2`.
 
 ```toml
 max-words = 50

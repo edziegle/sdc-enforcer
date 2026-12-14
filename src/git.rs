@@ -94,6 +94,9 @@ fn read_objects(
         .into_iter()
         .filter(|(path, _)| !path.contains('\n'))
         .collect();
+    if readable.is_empty() {
+        return Ok(Vec::new());
+    }
     let names: String = readable
         .iter()
         .map(|(path, _)| format!("{tree_ish}:{path}\n"))

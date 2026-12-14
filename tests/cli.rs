@@ -391,6 +391,9 @@ fn base_flag_needs_a_ref() {
 
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("--base needs a git ref"));
+
+    let flag_like = enforce(repo.path(), &["--base=--output=x"]);
+    assert_eq!(flag_like.status.code(), Some(2));
 }
 
 #[test]
